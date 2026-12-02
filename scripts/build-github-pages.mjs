@@ -17,6 +17,7 @@ import {
   verifyLegacyRedirectTargets,
 } from "./legacy-redirects.mjs";
 import { verifyProductionExport } from "./verify-production-export.mjs";
+import { describeProductionContent, productionContentFile } from "./production-content.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const workDirectory = path.join(root, ".pages-work");
@@ -213,6 +214,13 @@ const productionVerification = await verifyProductionExport(
   siteUrl,
   apiMode,
 );
+if (productionVerification) {
+  const snapshot = JSON.parse(
+    await readFile(path.join(workDirectory, "src", "content", "cms-static-snapshot.json"), "utf8"),
+  );
+  const content = await describeProductionContent(snapshot, outputDirectory);
+  await writeFile(path.join(outputDirectory, productionContentFile), JSON.stringify(content), "utf8");
+}
 
 console.log(
   `GitHub Pages export ready: ${outputDirectory}; verified ` +

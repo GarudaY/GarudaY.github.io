@@ -59,7 +59,7 @@ export default async function LocaleLayout({
               : "Zum Hauptinhalt springen"}
           </a>
           <Header locale={locale} navigation={navigation} />
-          <main id="main-content" className="flex-1">
+          <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-20">
             {children}
           </main>
           <Footer locale={locale} settings={settings} />

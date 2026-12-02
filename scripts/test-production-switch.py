@@ -75,9 +75,16 @@ class ProductionSwitchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "complete SONNENBLUME"):
             MODULE.validate_pair(self.rollback, self.merged)
 
-    def test_refuses_any_remote_path_except_root_htaccess(self):
+    def test_accepts_only_the_production_htaccess_under_either_ftps_root(self):
         self.assertEqual(MODULE.normalize_remote("/.htaccess"), "/.htaccess")
-        for unsafe in ("/de/.htaccess", "/wp-content/.htaccess", "../.htaccess"):
+        production = "/sonnenblume-mg.com/.htaccess"
+        self.assertEqual(MODULE.normalize_remote(production), production)
+        for unsafe in (
+            "/de/.htaccess",
+            "/wp-content/.htaccess",
+            "../.htaccess",
+            "/staging.sonnenblume-mg.com/.htaccess",
+        ):
             with self.subTest(unsafe=unsafe):
                 with self.assertRaisesRegex(ValueError, "Only the production root"):
                     MODULE.normalize_remote(unsafe)

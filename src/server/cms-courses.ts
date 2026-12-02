@@ -4,6 +4,7 @@ import { courses } from "@/content/mock/courses";
 import { parseCmsCourses } from "@/lib/cms-courses";
 import { wordpressNewsEndpoint } from "@/lib/verein-updates";
 import snapshot from "@/content/cms-static-snapshot.json";
+import { snapshotImage } from "@/server/cms-static-media";
 
 async function loadPublishedCourses(buildOnly: boolean) {
   const isExport = process.env.GITHUB_PAGES_EXPORT === "true";
@@ -26,7 +27,10 @@ async function loadPublishedCourses(buildOnly: boolean) {
       throw new Error(
         "A matching published CMS snapshot is required for Pages export",
       );
-    return parseCmsCourses(snapshot.courses, endpoint);
+    return parseCmsCourses(snapshot.courses, endpoint).map((course) => ({
+      ...course,
+      image: snapshotImage(course.image),
+    }));
   }
   const response = await fetch(endpoint, {
     ...(process.env.NODE_ENV === "development"

@@ -10,6 +10,7 @@ import type { ContactReceipt, ContactTopic } from "@/types/operations";
 import { Button } from "@/components/ui/Button";
 import { fieldClassName, FormField } from "@/components/ui/FormField";
 import { Alert } from "@/components/ui/Alert";
+import { useFormFeedbackFocus } from "@/components/ui/useFormFeedbackFocus";
 
 function contactError(code: string, locale: Locale) {
   const isUk = locale === "uk";
@@ -82,6 +83,7 @@ export function ContactForm({
   const [receipt, setReceipt] = useState<ContactReceipt | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const feedbackRef = useFormFeedbackFocus(error ?? receipt);
   const [selectedTopic, setSelectedTopic] = useState<
     ContactTopic | undefined
   >();
@@ -106,6 +108,7 @@ export function ContactForm({
         const form = event.currentTarget;
         const data = new FormData(form);
         setPending(true);
+        setReceipt(null);
         setError(null);
         try {
           const response = await fetch(apiUrl("/api/contact"), {
@@ -165,6 +168,9 @@ export function ContactForm({
         <Alert
           role="status"
           tone={receipt.notificationStatus === "sent" ? "info" : "warning"}
+          ref={feedbackRef}
+          tabIndex={-1}
+          className="focus-ring"
         >
           <span className="flex items-start gap-3">
             <CheckCircle2
@@ -184,7 +190,13 @@ export function ContactForm({
         </Alert>
       ) : null}
       {error ? (
-        <Alert role="alert" tone="warning">
+        <Alert
+          role="alert"
+          tone="warning"
+          ref={feedbackRef}
+          tabIndex={-1}
+          className="focus-ring"
+        >
           {error}
         </Alert>
       ) : null}

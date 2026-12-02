@@ -441,6 +441,7 @@
 }
 .snb-collections {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 20px 0;
 }

@@ -3,6 +3,7 @@ import { getPublishedPartners } from "@/server/cms-partners";
 import { getPublishedPeople } from "@/server/cms-people";
 import { getPublishedCourses } from "@/server/cms-courses";
 import { getPublishedEvents } from "@/server/cms-events";
+import { applyEventSchedule } from "@/lib/event-schedule";
 import {
   donationSettings,
   featuredContent,
@@ -73,7 +74,8 @@ export async function getCoursesByIds(ids: string[]) {
 }
 
 export async function getEvents() {
-  return getPublishedEvents();
+  const now = new Date();
+  return (await getPublishedEvents()).map((event) => applyEventSchedule(event, now));
 }
 
 export async function getUpcomingEvents() {

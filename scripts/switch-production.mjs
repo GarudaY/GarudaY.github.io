@@ -4,9 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeHtaccess } from "./merge-production-htaccess.mjs";
+import { verifyProductionRegistrations } from "./production-content.mjs";
 import { verifyRemoteSamples } from "./stage-production.mjs";
 import {
   findLatestBackup,
+  missingWordPressOperations,
   runPreflight,
 } from "./verify-production-cutover.mjs";
 
@@ -50,12 +52,39 @@ export function parseSwitchArguments(args) {
       options.backupDirectory = path.resolve(args[++index]);
     else if (argument === "--confirm") options.confirm = args[++index];
     else if (argument === "--host") options.host = args[++index];
-    else throw new Error(`Unknown option: ${argument}`);
+    else if (argument === "--remote-root") {
+      options.remoteRoot = args[++index];
+      if (!["/", `/${productionDomain}`].includes(options.remoteRoot)) {
+        throw new Error(
+          `Production remote root must be / or /${productionDomain}`,
+        );
+      }
+    } else throw new Error(`Unknown option: ${argument}`);
   }
   if (options.apply && options.confirm !== productionDomain) {
     throw new Error(`Production switch requires --confirm ${productionDomain}`);
   }
   return options;
+}
+
+export async function findRollbackHtaccess(backupDirectory) {
+  const manifest = JSON.parse(
+    await readFile(
+      path.join(backupDirectory, "wordpress-files-manifest.json"),
+      "utf8",
+    ),
+  );
+  const entries = new Set(manifest.files.map(({ path }) => path));
+  const siteRoot = entries.has(`${productionDomain}/wp-config.php`)
+    ? `${productionDomain}/`
+    : "";
+  const relative = `${siteRoot}.htaccess`;
+  if (!entries.has(`${siteRoot}wp-config.php`) || !entries.has(relative)) {
+    throw new Error(
+      "Backup manifest does not contain the production .htaccess and wp-config.php",
+    );
+  }
+  return path.join(backupDirectory, "wordpress-files", ...relative.split("/"));
 }
 
 async function fetchWithoutRedirect(fetchImpl, siteUrl, pathname) {
@@ -99,16 +128,20 @@ export async function verifyCutoverLive({
     );
   }
 
-  const apiResponse = await fetchImpl(new URL("/wp-json/", siteUrl), {
-    signal: AbortSignal.timeout(20_000),
-    headers: { "User-Agent": "Sonnenblume production switch verification/1.0" },
-  });
+  const apiResponse = await fetchWithoutRedirect(
+    fetchImpl,
+    siteUrl,
+    "/wp-json/",
+  );
   if (apiResponse.status !== 200) {
     throw new Error(`WordPress API returned HTTP ${apiResponse.status}`);
   }
   const api = await apiResponse.json();
-  if (!api || typeof api !== "object") {
-    throw new Error("WordPress API did not return JSON metadata");
+  const missing = missingWordPressOperations(api);
+  if (missing.length) {
+    throw new Error(
+      `Sonnenblume WordPress endpoints unavailable: ${missing.join(", ")}`,
+    );
   }
 
   const adminResponse = await fetchWithoutRedirect(
@@ -186,7 +219,7 @@ export async function switchProduction(options) {
     `Verified staged production samples: ${stagedSamples.join(", ")}`,
   );
 
-  const rollback = path.join(backupDirectory, "wordpress-files", ".htaccess");
+  const rollback = await findRollbackHtaccess(backupDirectory);
   const rules = path.join(
     options.packageDirectory,
     "server-config",
@@ -214,6 +247,12 @@ export async function switchProduction(options) {
     merged,
   ];
   if (options.host) baseArguments.push("--host", options.host);
+  if (options.remoteRoot) {
+    baseArguments.push(
+      "--remote",
+      `${options.remoteRoot.replace(/\/$/, "")}/.htaccess`,
+    );
+  }
 
   try {
     await run(python, [...baseArguments, "--verify-only"]);
@@ -232,6 +271,8 @@ export async function switchProduction(options) {
     await run(python, [...baseArguments, "--apply"], environment);
     try {
       const checks = await verifyCutoverWithRetries();
+      const content = report.checks.find((check) => check.check === "production-package")?.content;
+      await verifyProductionRegistrations(content, productionOrigin);
       const samples = await verifyRemoteSamples(options.packageDirectory);
       console.log(
         `Production switch verified: root ${checks.root}, legacy ${checks.legacy}, API ${checks.api}, admin ${checks.admin}; samples ${samples.length}.`,

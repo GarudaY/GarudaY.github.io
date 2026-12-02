@@ -100,6 +100,10 @@ public/images/partners/  Векторные demo-логотипы партнер
 
 Для сборки задаются repository variables `WORDPRESS_CMS_URL`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_API_BASE_URL` и, пока staging закрыт HTTP Basic Auth, secrets `WORDPRESS_CMS_HTTP_USER` / `WORDPRESS_CMS_HTTP_PASSWORD`. Эти данные нужны только сборщику и не попадают в JavaScript. Публикация текста или фото в CMS появляется на статическом сайте после следующего успешного workflow; отправка форм и регистраций не ждёт пересборки.
 
+Перед публикацией Pages проверяет, что GitHub видит артефакт текущей сборки. Если staging недоступен или `WORDPRESS_CMS_URL` не настроен, сборка останавливается и ранее опубликованная версия остаётся доступной.
+
+`npm run test:cms:delivery` проверяет сборку и архивирование контента на локальном WordPress. Для него нужен Python 3.10+; если Windows открывает Microsoft Store вместо Python, задайте `PYTHON` с полным путём к установленному `python.exe`. Тестовый результат не предназначен для публикации.
+
 Локальная статическая сборка:
 
 ```bash

@@ -6,6 +6,13 @@ import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
+import { buildBackupSummary } from "./backup-production.mjs";
+import { mergeHtaccess } from "./merge-production-htaccess.mjs";
+import {
+  productionContentFile,
+  validateProductionContent,
+  verifyProductionRegistrations,
+} from "./production-content.mjs";
 
 const gunzipAsync = promisify(gunzip);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -80,6 +87,7 @@ export async function verifyProductionPackage(
     siteUrl = DEFAULT_SITE_URL,
     now = Date.now(),
     maxAgeHours = DEFAULT_MAX_AGE_HOURS,
+    includeEntries = false,
   } = {},
 ) {
   const manifestPath = path.join(
@@ -87,6 +95,9 @@ export async function verifyProductionPackage(
     "production-upload-manifest.json",
   );
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  if (manifest.sourceCommit !== undefined && (typeof manifest.sourceCommit !== "string" || !/^[a-f0-9]{40}$/.test(manifest.sourceCommit))) {
+    throw new Error("Invalid production package source commit");
+  }
   const expectedSite = siteUrl.replace(/\/$/, "");
   if (manifest.schema !== 1)
     throw new Error("Unsupported production manifest schema");
@@ -144,12 +155,18 @@ export async function verifyProductionPackage(
   ) {
     throw new Error("Production package totals do not match its entries");
   }
+  const content = manifest.serverConfig.some(({ path }) => path === productionContentFile)
+    ? validateProductionContent(JSON.parse(await readFile(path.join(serverConfig, productionContentFile), "utf8")))
+    : null;
   return {
     files: manifest.webroot.files,
     bytes: totalBytes,
     generatedAt: new Date(generatedAt).toISOString(),
+    sourceCommit: manifest.sourceCommit ?? null,
     ageHours,
     fresh: ageHours <= maxAgeHours,
+    content,
+    ...(includeEntries ? { entries: manifest.webroot.entries } : {}),
   };
 }
 
@@ -173,8 +190,23 @@ export async function findLatestBackup(documentsDirectory) {
 
 export async function inspectBackup(
   backupDirectory,
-  { now = Date.now(), maxAgeHours = DEFAULT_MAX_AGE_HOURS } = {},
+  { now = Date.now(), maxAgeHours = DEFAULT_MAX_AGE_HOURS, requireSummary = false } = {},
 ) {
+  const incomplete = await stat(path.join(backupDirectory, "INCOMPLETE.txt")).catch(
+    (error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    },
+  );
+  if (incomplete) throw new Error("WordPress backup is marked incomplete");
+  const summaryText = await readFile(path.join(backupDirectory, "backup-summary.json"), "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (summaryText === null && requireSummary) {
+    throw new Error("Live deployment requires a completed backup-summary.json with recorded hashes");
+  }
+
   const manifestPath = path.join(
     backupDirectory,
     "wordpress-files-manifest.json",
@@ -228,7 +260,23 @@ export async function inspectBackup(
   if (!/CREATE TABLE [`\"]?[^\s]+options/i.test(sql)) {
     throw new Error("Database dump does not contain a WordPress options table");
   }
-  const capturedAt = Math.min(manifestStat.mtimeMs, databaseStat.mtimeMs);
+  let completedAt = Number.POSITIVE_INFINITY;
+  let wpConfigSource = null;
+  if (summaryText !== null) {
+    const recorded = JSON.parse(summaryText);
+    completedAt = Date.parse(recorded?.completedAt);
+    if (!Number.isFinite(completedAt) || completedAt > now + 15 * 60_000) {
+      throw new Error("Invalid or future backup completion timestamp");
+    }
+    const actual = await buildBackupSummary(backupDirectory, database);
+    for (const [field, value] of Object.entries(actual)) {
+      if (field !== "completedAt" && recorded[field] !== value) {
+        throw new Error(`Backup verification summary mismatch: ${field}`);
+      }
+    }
+    wpConfigSource = actual.wpConfigSource;
+  }
+  const capturedAt = Math.min(manifestStat.mtimeMs, databaseStat.mtimeMs, completedAt);
   const ageHours = (now - capturedAt) / 3_600_000;
   if (ageHours < -0.25) throw new Error("Backup is dated in the future");
   return {
@@ -238,8 +286,59 @@ export async function inspectBackup(
     database: path.basename(database),
     capturedAt: new Date(capturedAt).toISOString(),
     ageHours,
+    summaryVerified: summaryText !== null,
+    wpConfigSource,
     fresh: ageHours <= maxAgeHours,
   };
+}
+
+export async function inspectInitialUploadRollback({
+  packageDirectory,
+  backupDirectory,
+  wpConfigSource,
+  entries,
+  siteUrl = DEFAULT_SITE_URL,
+}) {
+  const hostname = new URL(siteUrl).hostname;
+  if (![`wp-config.php`, `${hostname}/wp-config.php`].includes(wpConfigSource)) {
+    throw new Error("Cannot determine the production webroot from the verified backup");
+  }
+  const siteRoot = wpConfigSource.slice(0, -"wp-config.php".length);
+  const manifest = JSON.parse(await readFile(path.join(backupDirectory, "wordpress-files-manifest.json"), "utf8"));
+  const original = new Map(manifest.files.filter(({ path }) => path.startsWith(siteRoot)).map((entry) => [entry.path.slice(siteRoot.length), entry]));
+  const rollbackEntry = original.get(".htaccess");
+  if (!rollbackEntry) throw new Error("The current WordPress .htaccess is missing from the backup manifest");
+  const [rollback, rules] = await Promise.all([
+    readFile(path.join(backupDirectory, "wordpress-files", siteRoot, ".htaccess")),
+    readFile(path.join(packageDirectory, "server-config", "legacy-redirects.htaccess"), "utf8"),
+  ]);
+  const rollbackSha256 = createHash("sha256").update(rollback).digest("hex");
+  if (rollback.length !== rollbackEntry.size || rollbackSha256 !== rollbackEntry.sha256) {
+    throw new Error("The backed-up .htaccess checksum does not match the manifest");
+  }
+  mergeHtaccess(rollback.toString("utf8"), rules);
+
+  const directories = new Set();
+  function ancestors(file) {
+    const segments = file.split("/");
+    return segments.slice(0, -1).map((_, index) => segments.slice(0, index + 1).join("/"));
+  }
+  for (const file of original.keys()) for (const parent of ancestors(file)) directories.add(parent);
+  const conflicts = [];
+  let identical = 0;
+  for (const file of entries) {
+    const previous = original.get(file.path);
+    if (directories.has(file.path) || ancestors(file.path).some((parent) => original.has(parent)) ||
+      (previous && (previous.size !== file.bytes || previous.sha256 !== file.sha256))) {
+      conflicts.push(file.path);
+    } else if (previous) {
+      identical++;
+    }
+  }
+  if (conflicts.length) {
+    throw new Error(`This initial upload would overwrite or conflict with ${conflicts.length} existing WordPress path(s): ${conflicts.slice(0, 8).join(", ")}`);
+  }
+  return { checked: entries.length, identical, rollbackSha256 };
 }
 
 async function fetchCheck(base, relative, accepted) {
@@ -320,6 +419,23 @@ async function inspectRedirect(
   }
 }
 
+export function missingWordPressOperations(index) {
+  const namespace = "/sonnenblume/v1";
+  const required = [
+    ["/contact", "POST"],
+    ["/registrations", "GET"],
+    ["/registrations", "POST"],
+    ["/registrations/(?P<token>[a-f0-9]{64})", "GET"],
+    ["/registrations/(?P<token>[a-f0-9]{64})", "DELETE"],
+  ];
+  return required.flatMap(([route, method]) => {
+    const methods = index?.routes?.[namespace + route]?.methods;
+    return Array.isArray(methods) && methods.includes(method)
+      ? []
+      : [`${method} ${namespace}${route}`];
+  });
+}
+
 export async function inspectLiveProduction(siteUrl = DEFAULT_SITE_URL) {
   const base = new URL(siteUrl);
   const checks = [];
@@ -367,14 +483,30 @@ export async function inspectLiveProduction(siteUrl = DEFAULT_SITE_URL) {
   try {
     const api = await fetchCheck(base, "/wp-json/", (status) => status === 200);
     const json = JSON.parse(api.body);
+    const hasWordPressIndex = api.ok && Boolean(json?.routes);
     checks.push(
       result(
-        api.ok && typeof json === "object" ? "pass" : "block",
+        hasWordPressIndex ? "pass" : "block",
         "wordpress-api",
-        `WordPress REST API returned HTTP ${api.status}.`,
+        hasWordPressIndex
+          ? "WordPress REST index is available."
+          : `WordPress REST index is unavailable (HTTP ${api.status}).`,
         { status: api.status },
       ),
     );
+    if (hasWordPressIndex) {
+      const missing = missingWordPressOperations(json);
+      checks.push(
+        result(
+          missing.length ? "block" : "pass",
+          "wordpress-operations",
+          missing.length
+            ? `Production is missing Sonnenblume endpoints: ${missing.join(", ")}.`
+            : "Sonnenblume contact, registration, status and cancellation routes are registered.",
+          { missing },
+        ),
+      );
+    }
   } catch (error) {
     checks.push(
       result(
@@ -515,12 +647,18 @@ export async function runPreflight({
   now = Date.now(),
 } = {}) {
   const results = [];
+  let content = null;
+  let packageEntries = null;
+  let backupConfig = null;
   try {
-    const packageState = await verifyProductionPackage(packageDirectory, {
+    const { entries, ...packageState } = await verifyProductionPackage(packageDirectory, {
       siteUrl,
       maxAgeHours,
       now,
+      includeEntries: true,
     });
+    packageEntries = entries;
+    content = packageState.content;
     results.push(
       result(
         packageState.fresh ? "pass" : "block",
@@ -548,7 +686,9 @@ export async function runPreflight({
       const backupState = await inspectBackup(selectedBackup, {
         maxAgeHours,
         now,
+        requireSummary: live,
       });
+      backupConfig = backupState.wpConfigSource;
       results.push(
         result(
           backupState.fresh ? "pass" : "block",
@@ -561,7 +701,26 @@ export async function runPreflight({
       results.push(result("block", "fresh-backup", error.message));
     }
   }
-  if (live) results.push(...(await inspectLiveProduction(siteUrl)));
+  if (packageEntries && backupConfig) {
+    try {
+      const comparison = await inspectInitialUploadRollback({
+        packageDirectory, backupDirectory: selectedBackup, wpConfigSource: backupConfig,
+        entries: packageEntries, siteUrl,
+      });
+      results.push(result("pass", "initial-upload-rollback", `Backup .htaccess verified and merge rehearsed. No conflicting paths among ${comparison.checked} files.`, comparison));
+    } catch (error) {
+      results.push(result("block", "initial-upload-rollback", error.message));
+    }
+  }
+  if (live) {
+    results.push(...(await inspectLiveProduction(siteUrl)));
+    try {
+      const count = await verifyProductionRegistrations(content, siteUrl);
+      results.push(result("pass", "production-editorial-content", `Editorial export verified against production availability for ${count} open event(s).`));
+    } catch (error) {
+      results.push(result("block", "production-editorial-content", error.message));
+    }
+  }
   return {
     schema: 1,
     generatedAt: new Date(now).toISOString(),

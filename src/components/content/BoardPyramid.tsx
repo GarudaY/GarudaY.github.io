@@ -18,7 +18,7 @@ function ChairCard({ person, locale }: { person: Person; locale: Locale }) {
         person={person}
         locale={locale}
         preload
-        className="aspect-[16/9] rounded-none sm:aspect-auto sm:h-full sm:min-h-52"
+        className="aspect-[5/4] rounded-none sm:aspect-auto sm:h-full sm:min-h-52"
         sizes="(min-width: 640px) 10.5rem, 100vw"
       />
       <div className="p-5 text-left sm:p-6">

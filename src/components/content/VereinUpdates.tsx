@@ -29,7 +29,7 @@ export async function VereinUpdates({ locale }: { locale: Locale }) {
         )}
       </div>
       <div className="grid gap-5 lg:grid-cols-3">
-        {updates.map((update, index) => {
+        {updates.map((update) => {
           const Icon = icons[update.icon];
           return (
             <article
@@ -50,20 +50,12 @@ export async function VereinUpdates({ locale }: { locale: Locale }) {
                 </div>
               )}
               <div className="p-6 sm:p-7">
-                <div className="flex items-center justify-between">
-                  {!update.image && (
-                    <span className="grid h-12 w-12 place-items-center rounded-[15px] bg-yellow/25 text-blue-strong">
-                      <Icon aria-hidden="true" className="h-6 w-6" />
-                    </span>
-                  )}
-                  <span
-                    aria-hidden="true"
-                    className="ml-auto font-mono text-sm text-blue/45"
-                  >
-                    {String(index + 1).padStart(2, "0")}
+                {!update.image && (
+                  <span className="mb-7 grid h-12 w-12 place-items-center rounded-[15px] bg-yellow/25 text-blue-strong">
+                    <Icon aria-hidden="true" className="h-6 w-6" />
                   </span>
-                </div>
-                <p className="mt-7 text-sm font-semibold text-blue">
+                )}
+                <p className="text-sm font-semibold text-blue">
                   {update.status[locale]}
                 </p>
                 <h3 className="mt-2 break-words text-2xl font-bold leading-tight text-blue-strong">

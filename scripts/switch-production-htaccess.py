@@ -43,8 +43,8 @@ def validate_pair(rollback, merged):
 
 def normalize_remote(value):
     normalized = PurePosixPath("/" + value.lstrip("/"))
-    if str(normalized) != "/.htaccess":
-        raise ValueError("Only the production root /.htaccess may be switched")
+    if str(normalized) not in ("/.htaccess", f"/{EXPECTED_CONFIRMATION}/.htaccess"):
+        raise ValueError("Only the production root .htaccess may be switched")
     return str(normalized)
 
 

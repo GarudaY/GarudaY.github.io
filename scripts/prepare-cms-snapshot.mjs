@@ -7,8 +7,12 @@ import {
 import { cmsPersonSchema, parseCmsPeople } from "../src/lib/cms-people.ts";
 import { cmsCourseSchema, parseCmsCourses } from "../src/lib/cms-courses.ts";
 import { cmsEventSchema, parseCmsEvents } from "../src/lib/cms-events.ts";
-import { cmsVolunteerSchema, parseCmsVolunteer } from "../src/lib/cms-volunteer.ts";
+import {
+  cmsVolunteerSchema,
+  parseCmsVolunteer,
+} from "../src/lib/cms-volunteer.ts";
 import { cmsPartnerSchema, parseCmsPartners } from "../src/lib/cms-partners.ts";
+import { snapshotCmsMedia } from "./snapshot-cms-media.mjs";
 
 const root = resolve(".");
 const work = resolve(process.argv[2] || ".pages-work");
@@ -20,7 +24,12 @@ const output = join(work, "src", "content", "cms-static-snapshot.json");
 const inside = relative(work, output);
 if (inside.startsWith("..") || isAbsolute(inside))
   throw new Error("Invalid generated snapshot path");
-const base = process.env.WORDPRESS_CMS_URL;
+const base = process.env.WORDPRESS_CMS_URL?.trim();
+if (process.env.SNB_REQUIRE_CMS_SNAPSHOT === "1" && !base) {
+  throw new Error(
+    "The production package requires WORDPRESS_CMS_URL for the editorial snapshot",
+  );
+}
 const cmsHttpUser = process.env.WORDPRESS_CMS_HTTP_USER;
 const cmsHttpPassword = process.env.WORDPRESS_CMS_HTTP_PASSWORD;
 if ((cmsHttpUser && !cmsHttpPassword) || (!cmsHttpUser && cmsHttpPassword)) {
@@ -37,6 +46,7 @@ if (cmsHttpUser && cmsHttpPassword) {
 }
 let snapshot = {
   origin: null,
+  media: {},
   news: null,
   people: null,
   courses: null,
@@ -59,26 +69,49 @@ if (base) {
       Number(response.headers.get("content-length")) > 2_000_000
     )
       throw new Error(`CMS ${collection} snapshot unavailable`);
+    if (response.headers.get("content-type")?.includes("text/html")) {
+      await response.body?.cancel();
+      throw new Error(
+        `CMS ${collection} returned HTML instead of JSON. For staging with a static frontend, set WORDPRESS_CMS_URL to the WordPress /index.php URL.`,
+      );
+    }
     const text = await response.text();
     if (text.length > 2_000_000) throw new Error("CMS snapshot too large");
     return JSON.parse(text);
   };
-  const [news, people, courses, events, volunteer, partners] = await Promise.all([
-    feed("updates"),
-    feed("people"),
-    feed("courses"),
-    feed("events"),
-    feed("volunteer"),
-    feed("partners"),
-  ]);
+  const [news, people, courses, events, volunteer, partners] =
+    await Promise.all([
+      feed("updates"),
+      feed("people"),
+      feed("courses"),
+      feed("events"),
+      feed("volunteer"),
+      feed("partners"),
+    ]);
   const items = parseVereinUpdates(news, endpoint);
-  parseCmsPeople(people, endpoint);
-  parseCmsCourses(courses, endpoint);
-  parseCmsEvents(events, endpoint);
+  const profiles = parseCmsPeople(people, endpoint);
+  const publishedCourses = parseCmsCourses(courses, endpoint);
+  const publishedEvents = parseCmsEvents(events, endpoint);
   parseCmsVolunteer(volunteer);
-  parseCmsPartners(partners, endpoint);
+  const publishedPartners = parseCmsPartners(partners, endpoint);
+  const media = await snapshotCmsMedia({
+    urls: [
+      ...items.map((item) => item.image?.url),
+      ...profiles.map((item) => item.image?.src),
+      ...publishedCourses.map((item) => item.image.src),
+      ...publishedEvents.flatMap((item) => [
+        item.image.src,
+        ...item.gallery.map((image) => image.src),
+      ]),
+      ...publishedPartners.items.map((item) => item.logo?.src),
+    ],
+    endpoint,
+    headers: cmsHeaders,
+    publicDirectory: join(work, "public"),
+  });
   snapshot = {
     origin: endpoint.origin + endpoint.pathname,
+    media,
     news: { schemaVersion: 1, items },
     people: {
       schemaVersion: 1,
@@ -103,7 +136,7 @@ if (base) {
     },
   };
   console.log(
-    `Captured one published CMS snapshot: ${snapshot.news.items.length} news, ${snapshot.people.items.length} profiles, ${snapshot.courses.items.length} courses, ${snapshot.events.items.length} events, ${snapshot.volunteer.items.length} volunteer tasks, ${snapshot.partners.items.length} partners. No credentials or drafts included.`,
+    `Captured one published CMS snapshot: ${snapshot.news.items.length} news, ${snapshot.people.items.length} profiles, ${snapshot.courses.items.length} courses, ${snapshot.events.items.length} events, ${snapshot.volunteer.items.length} volunteer tasks, ${snapshot.partners.items.length} partners and ${Object.keys(media).length} image URLs.`,
   );
 }
 await writeFile(output, JSON.stringify(snapshot), "utf8");

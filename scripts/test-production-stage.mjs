@@ -5,9 +5,18 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  assertInitialProductionStage,
   parseStageArguments,
   verifyRemoteSamples,
 } from "./stage-production.mjs";
+
+test("initial upload cannot overwrite an already live or unidentified frontend", () => {
+  const home = { check: "live-root", status: 200, oldWordPress: true };
+  assert.doesNotThrow(() => assertInitialProductionStage({ checks: [home] }));
+  assert.throws(() => assertInitialProductionStage({ checks: [{ ...home, oldWordPress: false }] }), /archive reconciliation/);
+  assert.throws(() => assertInitialProductionStage({ checks: [{ ...home, status: 301 }] }), /archive reconciliation/);
+  assert.throws(() => assertInitialProductionStage({ checks: [] }), /archive reconciliation/);
+});
 
 test("production staging is a dry run unless apply is explicit", () => {
   const options = parseStageArguments([]);

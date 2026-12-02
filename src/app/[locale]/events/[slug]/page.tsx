@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CalendarDays, Clock, MapPin } from "lucide-react";
 import { getEventBySlug } from "@/data/content";
+import { eventRegistrationIsOpen } from "@/lib/event-schedule";
 import { isLocale, type Locale } from "@/i18n/config";
 import { getPath } from "@/i18n/routing";
 import { formatDate, formatTime, t } from "@/lib/localize";
@@ -13,6 +14,8 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
 import { ContentImage } from "@/components/ui/ContentImage";
 import { EventStatusBadge } from "@/components/content/StatusBadge";
+import { EventRegistrationForm } from "@/components/events/EventRegistrationForm";
+import { EventSeatAvailability } from "@/components/events/EventSeatAvailability";
 import { PhotoCarousel } from "@/components/content/PhotoCarousel";
 import { JsonLd } from "@/components/ui/JsonLd";
 import { siteConfig } from "@/config/site";
@@ -48,6 +51,8 @@ export default async function EventDetailPage({ params }: PageProps) {
   const event = await getEventBySlug(slug);
   if (!event) notFound();
   const isUpcoming = event.eventStatus === "upcoming";
+  const canRegister = eventRegistrationIsOpen(event);
+  const showContact = isUpcoming && event.capacity === 0;
   const isCancelled = event.eventStatus === "cancelled";
   const isAnnouncement = event.archiveType === "announcement";
   const breadcrumbItems = [
@@ -226,7 +231,16 @@ export default async function EventDetailPage({ params }: PageProps) {
                   </div>
                 </div>
               </dl>
-              {isUpcoming ? (
+              {canRegister ? (
+                <div className="mt-6 grid gap-3">
+                  <div className="rounded-[12px] bg-surface-muted p-3 text-sm text-blue-strong">
+                    <EventSeatAvailability eventSlug={event.slug} locale={locale} />
+                  </div>
+                  <LinkButton href="#event-registration" className="w-full">
+                    {locale === "uk" ? "Зареєструватися" : "Jetzt anmelden"}
+                  </LinkButton>
+                </div>
+              ) : showContact ? (
                 <LinkButton
                   href={`${getPath(locale, "contact")}?topic=event-${event.slug}`}
                   className="mt-6 w-full"
@@ -237,7 +251,7 @@ export default async function EventDetailPage({ params }: PageProps) {
               <LinkButton
                 href={getPath(locale, "events")}
                 variant="ghost"
-                className={`${isUpcoming ? "mt-3" : "mt-6"} w-full`}
+                className={`${canRegister || showContact ? "mt-3" : "mt-6"} w-full`}
               >
                 {locale === "uk" ? "До всіх подій" : "Zu allen Veranstaltungen"}
               </LinkButton>
@@ -245,6 +259,15 @@ export default async function EventDetailPage({ params }: PageProps) {
           </aside>
         </div>
       </Section>
+      {canRegister ? (
+        <Section className="section-soft">
+          <EventRegistrationForm
+            locale={locale}
+            eventSlug={event.slug}
+            eventTitle={t(event.title, locale)}
+          />
+        </Section>
+      ) : null}
     </>
   );
 }

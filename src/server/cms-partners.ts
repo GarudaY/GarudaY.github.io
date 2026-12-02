@@ -4,6 +4,7 @@ import { partners } from "@/content/mock/partners";
 import { parseCmsPartners } from "@/lib/cms-partners";
 import { wordpressNewsEndpoint } from "@/lib/verein-updates";
 import snapshot from "@/content/cms-static-snapshot.json";
+import { snapshotImage } from "@/server/cms-static-media";
 
 async function loadPublishedPartners() {
   const isExport = process.env.GITHUB_PAGES_EXPORT === "true";
@@ -17,7 +18,9 @@ async function loadPublishedPartners() {
     if (snapshot.origin !== endpoint.origin + endpoint.pathname || snapshot.partners === null)
       throw new Error("A matching published partner snapshot is required for Pages export");
     const feed = parseCmsPartners(snapshot.partners, endpoint);
-    return feed.initialized ? feed.items : fallback();
+    return feed.initialized
+      ? feed.items.map((item) => item.logo ? { ...item, logo: snapshotImage(item.logo) } : item)
+      : fallback();
   }
   const response = await fetch(endpoint, {
     ...(process.env.NODE_ENV === "development" ? { cache: "no-store" as const } : { next: { revalidate: 60 } }),

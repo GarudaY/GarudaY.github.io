@@ -109,7 +109,7 @@ if (!get_option('snb_people_seeded')) {
             'teacherBio' => $person['teacherBio'] ?? (in_array('teacher', $person['roles']) ? $person['bio'] : ['uk' => '', 'de' => '']),
             'roles' => $person['roles'], 'boardPosition' => in_array('board', $person['roles']) ? ($person['boardPosition'] ?? 'member') : null,
             'languages' => $person['languages'], 'order' => $person['order'], 'imageId' => $image_id,
-            'imageAlt' => $person['image']['alt'] ?? ['uk' => '', 'de' => ''], 'imageFocus' => 50,
+            'imageAlt' => $person['image']['alt'] ?? ['uk' => '', 'de' => ''], 'imageFocus' => $person['image']['focus'] ?? 50,
             'publicationPermission' => true, // Preserve profiles/photos the owner already supplied for publication; not a legal consent record.
         ];
         $request = new WP_REST_Request('POST', '/sonnenblume/v1/people');

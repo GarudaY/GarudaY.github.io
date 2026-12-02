@@ -12,6 +12,9 @@ on:
       - "scripts/legacy-redirects.mjs"
       - "scripts/merge-production-htaccess.mjs"
       - "scripts/prepare-cms-snapshot.mjs"
+      - "scripts/snapshot-cms-media.mjs"
+      - "scripts/production-content.mjs"
+      - "scripts/verify-editorial-release-2026-11.mjs"
       - "scripts/prepare-github-pages.mjs"
       - "scripts/prepare-production-upload.mjs"
       - "scripts/stage-production-ftps.py"
@@ -44,7 +47,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: code
+          ref: ${{ github.event_name == 'push' && github.sha || 'refs/heads/code' }}
+
+      - name: Identify the checked-out code
+        id: code
+        shell: bash
+        run: |
+          sha="$(git rev-parse --verify HEAD)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v6
         with:
@@ -56,6 +67,7 @@ jobs:
       - name: Build production export from the editorial CMS
         run: npm run build:pages
         env:
+          SNB_REQUIRE_CMS_SNAPSHOT: "1"
           WORDPRESS_CMS_URL: ${{ vars.WORDPRESS_CMS_URL }}
           WORDPRESS_CMS_HTTP_USER: ${{ secrets.WORDPRESS_CMS_HTTP_USER }}
           WORDPRESS_CMS_HTTP_PASSWORD: ${{ secrets.WORDPRESS_CMS_HTTP_PASSWORD }}
@@ -70,9 +82,14 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: https://sonnenblume-mg.com
           NEXT_PUBLIC_API_MODE: wordpress
 
+      - name: Verify approved November editorial changes
+        run: node scripts/verify-editorial-release-2026-11.mjs
+
       - name: Prepare collision-safe upload package
         run: npm run prepare:production-upload
         env:
+          SNB_REQUIRE_EDITORIAL_CONTENT: "1"
+          SNB_PRODUCTION_SOURCE_COMMIT: ${{ steps.code.outputs.sha }}
           NEXT_PUBLIC_SITE_URL: https://sonnenblume-mg.com
           NEXT_PUBLIC_API_BASE_URL: https://sonnenblume-mg.com
           NEXT_PUBLIC_API_MODE: wordpress
@@ -80,7 +97,7 @@ jobs:
       - name: Upload verified package
         uses: actions/upload-artifact@v7
         with:
-          name: sonnenblume-production-${{ github.sha }}
+          name: sonnenblume-production-${{ steps.code.outputs.sha }}
           path: .production-upload/
           if-no-files-found: error
           include-hidden-files: true

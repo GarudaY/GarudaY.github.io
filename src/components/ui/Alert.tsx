@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { cn } from "@/lib/cn";
 
 export function Alert({
@@ -6,11 +6,15 @@ export function Alert({
   tone = "info",
   role = "note",
   className,
+  ref,
+  tabIndex,
 }: {
   children: ReactNode;
   tone?: "info" | "warning";
   role?: "note" | "status" | "alert";
   className?: string;
+  ref?: Ref<HTMLDivElement>;
+  tabIndex?: number;
 }) {
   return (
     <div
@@ -21,6 +25,8 @@ export function Alert({
         className,
       )}
       role={role}
+      ref={ref}
+      tabIndex={tabIndex}
     >
       {children}
     </div>

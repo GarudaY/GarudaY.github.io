@@ -67,8 +67,8 @@ const data = {
   seatsAvailable: 0,
   archiveType: "",
   organizerName: "",
-  startsAt: "2026-10-18T15:00:00+02:00",
-  endsAt: "2026-10-18T17:00:00+02:00",
+  startsAt: new Date(Date.now() + 7 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+  endsAt: new Date(Date.now() + 7 * 86_400_000 + 7_200_000).toISOString().replace(/\.\d{3}Z$/, "Z"),
   contactEmail: "kontakt@sonnenblume-mg.com",
   relatedCourseIds: [],
   gallery: [

@@ -2,7 +2,9 @@ name: Check application and WordPress workflow
 
 on:
   push:
-    branches: [code]
+    branches:
+      - code
+      - "codex/release-candidate-*"
   pull_request:
     paths:
       - "cms/**"
@@ -27,6 +29,16 @@ on:
       - "src/server/cms-partners.ts"
       - "src/content/mock/volunteer-opportunities.ts"
       - "scripts/prepare-cms-snapshot.mjs"
+      - "scripts/snapshot-cms-media.mjs"
+      - "scripts/production-content.mjs"
+      - "scripts/production-archive.mjs"
+      - "scripts/test-production-archive.mjs"
+      - "scripts/refresh-production.mjs"
+      - "scripts/refresh-production-ftps.py"
+      - "scripts/test-production-refresh.py"
+      - "scripts/test-cms-delivery.mjs"
+      - "scripts/apply-staging-review-media.mjs"
+      - "scripts/test-staging-review-media.mjs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/cms.yml"
@@ -57,5 +69,15 @@ jobs:
       - name: Test email routing and donation QR
         run: npm run test:notifications
       - name: Test WordPress backup integrity gate
-        run: python3 scripts/test-wordpress-backup.py && python3 scripts/test-production-deploy.py && python3 scripts/test-production-switch.py
+        run: python3 scripts/test-wordpress-backup.py && python3 scripts/test-production-deploy.py && python3 scripts/test-production-switch.py && python3 scripts/test-production-refresh.py
+      - name: Test the approved media update without accessing staging
+        run: node --experimental-strip-types --test scripts/test-staging-review-media.mjs
       - run: npm run test:cms
+      - name: Build a release-candidate preview without publishing it
+        if: startsWith(github.ref, 'refs/heads/codex/release-candidate-')
+        run: npm run build:pages
+        env:
+          NEXT_PUBLIC_SITE_URL: https://sonnenblume-mg.com
+          NEXT_PUBLIC_API_BASE_URL: https://sonnenblume-mg.com
+          NEXT_PUBLIC_API_MODE: wordpress
+          NEXT_TELEMETRY_DISABLED: "1"

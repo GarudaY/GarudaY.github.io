@@ -74,6 +74,10 @@ test("endpoint supports subdirectory WordPress, but rejects insecure production 
     wordpressNewsEndpoint("https://example.org/editor/").pathname,
     "/editor/",
   );
+  const controller = wordpressNewsEndpoint("https://example.org/editor/index.php");
+  assert.equal(controller.pathname, "/editor/index.php");
+  assert.equal(controller.searchParams.get("rest_route"), "/sonnenblume/v1/updates/public");
+  assert.equal(new URL("wp-content/uploads/", controller).pathname, "/editor/wp-content/uploads/");
   assert.throws(() => wordpressNewsEndpoint("http://example.org"));
   assert.throws(() =>
     wordpressNewsEndpoint("https://admin:secret@example.org"),

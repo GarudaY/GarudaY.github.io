@@ -1,6 +1,7 @@
 import examples from "@/content/mock/verein-updates.json";
 import { connection } from "next/server";
 import snapshot from "@/content/cms-static-snapshot.json";
+import { snapshotMediaUrl } from "@/server/cms-static-media";
 import {
   parseVereinUpdates,
   vereinUpdateSchema,
@@ -27,7 +28,14 @@ export async function getVereinUpdates() {
         throw new Error(
           "A matching published CMS snapshot is required for Pages export",
         );
-      return parseVereinUpdates(snapshot.news, endpoint);
+      return parseVereinUpdates(snapshot.news, endpoint).map((item) =>
+        item.image
+          ? {
+              ...item,
+              image: { ...item.image, url: snapshotMediaUrl(item.image.url) },
+            }
+          : item,
+      );
     }
     const response = await fetch(endpoint, {
       ...(process.env.NODE_ENV === "development"

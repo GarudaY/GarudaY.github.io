@@ -70,10 +70,12 @@ export function wordpressNewsEndpoint(base: string, allowLocal = false): URL {
     url.hash
   ) {
     throw new Error(
-      "WORDPRESS_CMS_URL must be an HTTPS site URL, without credentials or query parameters",
+      "WORDPRESS_CMS_URL must be an HTTPS site URL or index.php URL, without credentials or query parameters",
     );
   }
-  url.pathname = url.pathname.replace(/\/*$/, "/");
+  const path = url.pathname.replace(/\/+$/, "");
+  // A static index.html can intercept REST query strings sent to the site root.
+  url.pathname = path.endsWith("/index.php") ? path : `${path}/`;
   url.searchParams.set("rest_route", "/sonnenblume/v1/updates/public");
   return url;
 }

@@ -20,8 +20,11 @@ function wordpressPath(path: string) {
 
 export function apiUrl(path: string) {
   const inputPath = path.startsWith("/") ? path : `/${path}`;
+  const [pathname] = inputPath.split(/[?#]/, 1);
   const normalizedPath =
-    apiMode === "wordpress" ? wordpressPath(inputPath) : inputPath;
+    apiMode === "wordpress"
+      ? wordpressPath(pathname) + inputPath.slice(pathname.length)
+      : inputPath;
   return configuredApiBase
     ? `${configuredApiBase}${normalizedPath}`
     : normalizedPath;

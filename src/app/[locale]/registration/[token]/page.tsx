@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CalendarCheck2, Hash, UsersRound } from "lucide-react";
 import { getRegistrationByToken } from "@/server/operations-service";
 import { isLocale, type Locale } from "@/i18n/config";
 import { getPath } from "@/i18n/routing";
@@ -9,6 +8,7 @@ import { Section } from "@/components/ui/Section";
 import { Card } from "@/components/ui/Card";
 import { LinkButton } from "@/components/ui/Button";
 import { CancelRegistrationButton } from "@/components/events/CancelRegistrationButton";
+import { RegistrationFacts } from "@/components/events/RegistrationFacts";
 
 export const dynamic = "force-dynamic";
 
@@ -73,47 +73,7 @@ export default async function RegistrationStatusPage({ params }: PageProps) {
           <h2 className="mt-5 text-3xl font-bold text-blue-strong">
             {registration.eventTitle}
           </h2>
-          <dl className="mt-7 grid gap-4 text-sm text-ink-muted sm:grid-cols-2">
-            <div className="flex gap-3 rounded-[12px] bg-surface-muted p-4">
-              <Hash aria-hidden="true" className="h-5 w-5 shrink-0 text-blue" />
-              <div>
-                <dt className="font-semibold text-blue-strong">
-                  {isUk ? "Номер" : "Nummer"}
-                </dt>
-                <dd>{registration.reference}</dd>
-              </div>
-            </div>
-            <div className="flex gap-3 rounded-[12px] bg-surface-muted p-4">
-              <UsersRound
-                aria-hidden="true"
-                className="h-5 w-5 shrink-0 text-blue"
-              />
-              <div>
-                <dt className="font-semibold text-blue-strong">
-                  {isUk ? "Учасники" : "Personen"}
-                </dt>
-                <dd>{registration.participants}</dd>
-              </div>
-            </div>
-            <div className="flex gap-3 rounded-[12px] bg-surface-muted p-4 sm:col-span-2">
-              <CalendarCheck2
-                aria-hidden="true"
-                className="h-5 w-5 shrink-0 text-blue"
-              />
-              <div>
-                <dt className="font-semibold text-blue-strong">
-                  {isUk ? "Створено" : "Erstellt"}
-                </dt>
-                <dd>
-                  {new Intl.DateTimeFormat(isUk ? "uk-UA" : "de-DE", {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                    timeZone: "Europe/Berlin",
-                  }).format(new Date(registration.createdAt))}
-                </dd>
-              </div>
-            </div>
-          </dl>
+          <RegistrationFacts locale={locale} registration={registration} />
           <CancelRegistrationButton
             token={token}
             locale={locale}

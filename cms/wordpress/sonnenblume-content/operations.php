@@ -207,10 +207,21 @@ final class Sonnenblume_Operations {
         ];
     }
 
+    private static function registration_is_open($event) {
+        if (!$event || ($event['eventStatus'] ?? '') !== 'upcoming' || (int) ($event['capacity'] ?? 0) < 1) return false;
+        $starts = $event['startsAt'] ?? '';
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $starts)) {
+            $today = new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin'));
+            return $starts >= $today->format('Y-m-d');
+        }
+        $timestamp = strtotime($starts);
+        return $timestamp !== false && $timestamp > time();
+    }
+
     public static function availability($request) {
         $slug = sanitize_title($request->get_param('event'));
         $event = static::event($slug);
-        if (!$event || ($event['eventStatus'] ?? '') !== 'upcoming' || (int) ($event['capacity'] ?? 0) < 1) return static::error('event_unavailable', 404);
+        if (!static::registration_is_open($event)) return static::error('event_unavailable', 404);
         return new WP_REST_Response(static::availability_data($event), 200, ['Cache-Control' => 'no-store']);
     }
 
@@ -239,7 +250,7 @@ final class Sonnenblume_Operations {
         $note = static::text($body['note'] ?? '', 1000, true) ?? '';
         if (!$locale || !$slug || !$name || mb_strlen($name) < 2 || !$email || !is_email($email) || $participants === false || !$group || ($body['consent'] ?? false) !== true) return static::error('invalid_registration');
         $event = static::event($slug);
-        if (!$event || ($event['eventStatus'] ?? '') !== 'upcoming' || (int) ($event['capacity'] ?? 0) < 1) return static::error('event_unavailable', 404);
+        if (!static::registration_is_open($event)) return static::error('event_unavailable', 404);
         [$lock, $acquired] = static::lock($slug);
         if (!$acquired) return static::error('storage_busy', 503);
         $table = static::registrations_table();
@@ -319,7 +330,7 @@ final class Sonnenblume_Operations {
             $now = current_time('mysql', true);
             $wpdb->update(static::registrations_table(), ['status' => 'cancelled', 'cancelled_at' => $now, 'updated_at' => $now], ['id' => (int) $row['id']]);
             $event = static::event($row['event_slug']);
-            if ($event) static::promote_waitlist($event);
+            if (static::registration_is_open($event)) static::promote_waitlist($event);
         } finally {
             static::unlock($lock);
         }
@@ -345,7 +356,7 @@ final class Sonnenblume_Operations {
                 $now = current_time('mysql', true);
                 $wpdb->update(static::registrations_table(), ['status' => 'cancelled', 'cancelled_at' => $now, 'updated_at' => $now], ['id' => $id]);
                 $event = static::event($row['event_slug']);
-                if ($event) static::promote_waitlist($event);
+                if (static::registration_is_open($event)) static::promote_waitlist($event);
             }
         }
         wp_safe_redirect(admin_url('admin.php?page=sonnenblume-operations&updated=1'));

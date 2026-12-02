@@ -4,6 +4,7 @@ import { people } from "@/content/mock/people";
 import { parseCmsPeople } from "@/lib/cms-people";
 import { wordpressNewsEndpoint } from "@/lib/verein-updates";
 import snapshot from "@/content/cms-static-snapshot.json";
+import { snapshotImage } from "@/server/cms-static-media";
 
 async function loadPublishedPeople(buildOnly: boolean) {
   const isExport = process.env.GITHUB_PAGES_EXPORT === "true";
@@ -26,7 +27,9 @@ async function loadPublishedPeople(buildOnly: boolean) {
       throw new Error(
         "A matching published CMS snapshot is required for Pages export",
       );
-    return parseCmsPeople(snapshot.people, endpoint);
+    return parseCmsPeople(snapshot.people, endpoint).map((person) =>
+      person.image ? { ...person, image: snapshotImage(person.image) } : person,
+    );
   }
   const response = await fetch(endpoint, {
     ...(process.env.NODE_ENV === "development"

@@ -1,28 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import {
-  Bell,
-  CheckCircle2,
-  Clock3,
-  ListChecks,
-  LoaderCircle,
-  UsersRound,
-} from "lucide-react";
+import { CheckCircle2, Clock3, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
+import { getPath } from "@/i18n/routing";
 import { apiUrl } from "@/lib/api-url";
 import type { RegistrationReceipt } from "@/types/operations";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { fieldClassName, FormField } from "@/components/ui/FormField";
+import { useFormFeedbackFocus } from "@/components/ui/useFormFeedbackFocus";
 
 type EventRegistrationFormProps = {
   locale: Locale;
   eventSlug: string;
   eventTitle: string;
-  capacity: number;
-  seatsAvailable: number;
 };
 
 function errorMessage(code: string, locale: Locale) {
@@ -56,14 +49,13 @@ export function EventRegistrationForm({
   locale,
   eventSlug,
   eventTitle,
-  capacity,
-  seatsAvailable,
 }: EventRegistrationFormProps) {
   const [confirmation, setConfirmation] = useState<RegistrationReceipt | null>(
     null,
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useFormFeedbackFocus(error);
   const confirmationRef = useRef<HTMLDivElement>(null);
   const isUk = locale === "uk";
 
@@ -81,63 +73,16 @@ export function EventRegistrationForm({
   return (
     <div className="overflow-hidden rounded-[18px] border border-border bg-surface shadow-soft">
       <div className="grid lg:grid-cols-[0.82fr_1.18fr]">
-        <div className="bg-blue-strong p-6 text-white sm:p-8 lg:p-10">
-          <p className="text-sm font-semibold uppercase tracking-[0.14em] text-yellow">
-            {isUk ? "Онлайн-реєстрація" : "Online-Anmeldung"}
-          </p>
-          <h2 className="mt-3 text-3xl font-bold">
-            {isUk ? "Місце без листування" : "Ein Platz ohne E-Mail-Pingpong"}
+        <div className="bg-surface-muted p-6 text-blue-strong sm:p-8 lg:p-10">
+          <h2 className="text-2xl font-bold">
+            {isUk ? "Запис на подію" : "Anmeldung zur Veranstaltung"}
           </h2>
-          <p className="mt-4 leading-7 text-white/78">
+          <p className="mt-3 font-semibold">{eventTitle}</p>
+          <p className="mt-4 leading-7 text-ink-muted">
             {isUk
-              ? "Заявка одразу потрапляє до захищеного списку, а організатор отримує email-сповіщення з кількістю людей, статусом і примітками."
-              : "Die Anmeldung landet direkt in einer geschützten Liste; das Organisationsteam erhält eine E-Mail mit Personenzahl, Status und Hinweisen."}
+              ? "Якщо вільних місць бракує, заявка потрапить до списку очікування. Після надсилання збережіть приватне посилання для перегляду статусу або скасування."
+              : "Wenn Plätze fehlen, kommt Ihre Anmeldung auf die Warteliste. Speichern Sie danach den privaten Link für Status und Stornierung."}
           </p>
-
-          <div className="mt-7 rounded-[12px] bg-white/10 p-4">
-            <p className="font-semibold text-white">{eventTitle}</p>
-            <p className="mt-1 text-sm text-white/75">
-              {isUk
-                ? `${seatsAvailable} із ${capacity} стартових вільних місць`
-                : `${seatsAvailable} von ${capacity} Plätzen sind anfangs frei`}
-            </p>
-          </div>
-
-          <ol className="mt-7 grid gap-5 text-sm leading-6 text-white/82">
-            <li className="flex gap-3">
-              <ListChecks
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-yellow"
-              />
-              <span>
-                {isUk
-                  ? "Одна структурована заявка замість вільного тексту в листі."
-                  : "Eine strukturierte Anmeldung statt Freitext per E-Mail."}
-              </span>
-            </li>
-            <li className="flex gap-3">
-              <UsersRound
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-yellow"
-              />
-              <span>
-                {isUk
-                  ? "Коли місць бракує, система автоматично додає групу до списку очікування."
-                  : "Wenn Plätze fehlen, wird die Gruppe automatisch auf die Warteliste gesetzt."}
-              </span>
-            </li>
-            <li className="flex gap-3">
-              <Bell
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-yellow"
-              />
-              <span>
-                {isUk
-                  ? "Після заповнення ви отримаєте номер і приватне посилання для скасування."
-                  : "Danach erhalten Sie eine Nummer und einen privaten Stornierungslink."}
-              </span>
-            </li>
-          </ol>
         </div>
 
         <div
@@ -269,13 +214,19 @@ export function EventRegistrationForm({
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-ink-muted">
                   {isUk
-                    ? "Поля підібрані так, щоб команді не довелося уточнювати базову інформацію вручну."
-                    : "Die Felder vermeiden Rückfragen und geben dem Team alle grundlegenden Informationen."}
+                    ? "Одна заявка може охоплювати до п’яти учасників."
+                    : "Sie können bis zu fünf Personen anmelden."}
                 </p>
               </div>
 
               {error ? (
-                <Alert role="alert" tone="warning">
+                <Alert
+                  role="alert"
+                  tone="warning"
+                  ref={errorRef}
+                  tabIndex={-1}
+                  className="focus-ring"
+                >
                   {error}
                 </Alert>
               ) : null}
@@ -371,6 +322,7 @@ export function EventRegistrationForm({
                   name="note"
                   rows={3}
                   maxLength={1000}
+                  aria-describedby="registration-note-hint"
                   className={fieldClassName}
                 />
               </FormField>
@@ -383,8 +335,17 @@ export function EventRegistrationForm({
                 />
                 <span>
                   {isUk
-                    ? "Погоджуюся на захищене збереження та передачу даних організаторам цієї події. Заявку можна скасувати за приватним посиланням."
-                    : "Ich stimme der geschützten Speicherung und Weitergabe an das Organisationsteam zu. Die Anmeldung kann über einen privaten Link storniert werden."}
+                    ? "Погоджуюся на обробку даних для цієї події згідно з "
+                    : "Ich stimme der Datenverarbeitung für diese Veranstaltung gemäß der "}
+                  <Link
+                    href={getPath(locale, "privacy")}
+                    className="focus-ring rounded-full font-semibold text-blue underline underline-offset-4"
+                  >
+                    {isUk
+                      ? "політикою конфіденційності"
+                      : "Datenschutzerklärung"}
+                  </Link>
+                  {isUk ? "." : " zu."}
                 </span>
               </label>
               <Button

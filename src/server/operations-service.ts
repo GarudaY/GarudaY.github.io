@@ -1,5 +1,6 @@
 import "server-only";
 import { getEventBySlug } from "@/data/content";
+import { eventRegistrationIsOpen } from "@/lib/event-schedule";
 import { t } from "@/lib/localize";
 import {
   readOperationsStore,
@@ -78,7 +79,7 @@ function availabilityFromStore(
 
 async function promoteWaitlist(store: OperationsStore, eventSlug: string) {
   const event = await getEventBySlug(eventSlug);
-  if (!event) return;
+  if (!event || !eventRegistrationIsOpen(event)) return;
 
   let { remainingSeats } = availabilityFromStore(event, store);
   const waitlist = store.registrations
@@ -95,7 +96,7 @@ async function promoteWaitlist(store: OperationsStore, eventSlug: string) {
 
 export async function getRegistrationAvailability(eventSlug: string) {
   const event = await getEventBySlug(eventSlug);
-  if (!event || event.eventStatus !== "upcoming" || event.capacity <= 0)
+  if (!event || !eventRegistrationIsOpen(event))
     return null;
   const store = await readOperationsStore();
   return availabilityFromStore(event, store);
@@ -105,7 +106,7 @@ export async function createRegistration(
   input: RegistrationInput,
 ): Promise<RegistrationReceipt> {
   const event = await getEventBySlug(input.eventSlug);
-  if (!event || event.eventStatus !== "upcoming" || event.capacity <= 0) {
+  if (!event || !eventRegistrationIsOpen(event)) {
     throw new OperationsError("event_unavailable", 404);
   }
 

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { localeLabels, locales, type Locale } from "@/i18n/config";
 import {
   getPath,
@@ -41,6 +42,25 @@ function getLocalizedPath(
 }
 
 export function LanguageSwitcher({ locale }: { locale: Locale }) {
+  return (
+    <Suspense fallback={<LanguageLinks locale={locale} />}>
+      <LanguageLinksWithQuery locale={locale} />
+    </Suspense>
+  );
+}
+
+function LanguageLinksWithQuery({ locale }: { locale: Locale }) {
+  const query = useSearchParams().toString();
+  return <LanguageLinks locale={locale} query={query} />;
+}
+
+function LanguageLinks({
+  locale,
+  query = "",
+}: {
+  locale: Locale;
+  query?: string;
+}) {
   const pathname = usePathname();
   const shortLabel: Record<Locale, string> = { uk: "UA", de: "DE" };
 
@@ -51,7 +71,11 @@ export function LanguageSwitcher({ locale }: { locale: Locale }) {
     >
       {locales.map((targetLocale) => (
         <Link
-          href={getLocalizedPath(locale, targetLocale, pathname)}
+          href={{
+            pathname: getLocalizedPath(locale, targetLocale, pathname),
+            search: query,
+          }}
+          prefetch={query ? false : undefined}
           key={targetLocale}
           aria-current={targetLocale === locale ? "true" : undefined}
           title={localeLabels[targetLocale]}

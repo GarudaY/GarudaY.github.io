@@ -32,6 +32,7 @@ export const people: Person[] = [
       },
       width: 1200,
       height: 1600,
+      focus: 26,
     },
     languages: [],
     relatedCourseIds: ["course-german"],

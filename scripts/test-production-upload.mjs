@@ -15,6 +15,8 @@ import {
   validateLegacyRedirectConfiguration,
 } from "./legacy-redirects.mjs";
 import { prepareProductionUpload } from "./prepare-production-upload.mjs";
+import { productionContentFile } from "./production-content.mjs";
+import { verifyProductionPackage } from "./verify-production-cutover.mjs";
 
 async function createExportFixture(parent) {
   const source = path.join(parent, "export");
@@ -54,7 +56,18 @@ test("production package separates webroot from server configuration", async () 
   try {
     const source = await createExportFixture(fixture);
     const destination = path.join(fixture, "package");
-    const result = await prepareProductionUpload({ source, destination });
+    const content = { schema: 1, source: "rehearsal", registrations: [] };
+    await writeFile(path.join(source, productionContentFile), JSON.stringify(content));
+    await assert.rejects(
+      prepareProductionUpload({ source, destination, requireEditorial: true }),
+      /editorial WordPress is required/,
+    );
+    await assert.rejects(
+      prepareProductionUpload({ source, destination, sourceCommit: "code" }),
+      /Invalid production source commit/,
+    );
+    const sourceCommit = "a".repeat(40);
+    const result = await prepareProductionUpload({ source, destination, sourceCommit });
     assert.equal(result.files, 4);
     await access(path.join(destination, "webroot", "de", "index.html"));
     await access(
@@ -70,6 +83,7 @@ test("production package separates webroot from server configuration", async () 
     await assert.rejects(
       access(path.join(destination, "webroot", "legacy-redirects.htaccess")),
     );
+    await assert.rejects(access(path.join(destination, "webroot", productionContentFile)));
     const manifest = JSON.parse(
       await readFile(
         path.join(destination, "production-upload-manifest.json"),
@@ -77,9 +91,10 @@ test("production package separates webroot from server configuration", async () 
       ),
     );
     assert.equal(manifest.webroot.files, 4);
+    assert.equal(manifest.sourceCommit, sourceCommit);
     assert.deepEqual(
       manifest.serverConfig.map((entry) => entry.path),
-      ["legacy-redirects.htaccess", "merge-production-htaccess.mjs"],
+      ["legacy-redirects.htaccess", "merge-production-htaccess.mjs", productionContentFile],
     );
     assert.ok(
       manifest.serverConfig.every((entry) =>
@@ -91,6 +106,15 @@ test("production package separates webroot from server configuration", async () 
         /^[a-f0-9]{64}$/.test(entry.sha256),
       ),
     );
+    const verified = await verifyProductionPackage(destination);
+    assert.deepEqual(verified.content, content);
+    assert.equal(verified.sourceCommit, sourceCommit);
+    const manifestPath = path.join(destination, "production-upload-manifest.json");
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, sourceCommit: "not-a-commit" }));
+    await assert.rejects(verifyProductionPackage(destination), /Invalid production package source commit/);
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    await writeFile(path.join(destination, "server-config", productionContentFile), JSON.stringify({ ...content, source: "editorial" }));
+    await assert.rejects(verifyProductionPackage(destination), /checksum mismatch/);
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }

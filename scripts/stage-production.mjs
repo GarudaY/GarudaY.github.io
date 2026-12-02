@@ -68,7 +68,7 @@ export function parseStageArguments(args) {
 
 export async function verifyRemoteSamples(
   packageDirectory,
-  { fetchImpl = fetch, siteUrl = productionOrigin } = {},
+  { fetchImpl = fetch, siteUrl = productionOrigin, redirect = "follow" } = {},
 ) {
   const manifest = JSON.parse(
     await readFile(
@@ -91,7 +91,8 @@ export async function verifyRemoteSamples(
           ? "/uk/"
           : `/${relative}`;
     const response = await fetchImpl(new URL(pathname, siteUrl), {
-      redirect: "follow",
+      cache: "no-store",
+      redirect,
       signal: AbortSignal.timeout(20_000),
       headers: { "User-Agent": "Sonnenblume staged-file verification/1.0" },
     });
@@ -108,6 +109,13 @@ export async function verifyRemoteSamples(
     verified.push(pathname);
   }
   return verified;
+}
+
+export function assertInitialProductionStage(report) {
+  const home = report.checks.find(({ check }) => check === "live-root");
+  if (!home?.oldWordPress || home.status !== 200) {
+    throw new Error("Initial staging is permitted only while the old WordPress home page is live. Updating a live static site requires archive reconciliation.");
+  }
 }
 
 export async function stageProduction(options) {
@@ -131,6 +139,7 @@ export async function stageProduction(options) {
       `Production staging blocked by ${report.summary.block} preflight check(s)`,
     );
   }
+  if (options.apply) assertInitialProductionStage(report);
 
   const python =
     process.env.PYTHON?.trim() ||

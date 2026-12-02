@@ -300,6 +300,8 @@ try {
     $operationsEvent['title'] = ['uk' => 'Тест реєстрації', 'de' => 'Anmeldungstest'];
     $operationsEvent['capacity'] = 2;
     $operationsEvent['seatsAvailable'] = 2;
+    $operationsEvent['startsAt'] = gmdate(DATE_ATOM, time() + DAY_IN_SECONDS);
+    $operationsEvent['endsAt'] = gmdate(DATE_ATOM, time() + DAY_IN_SECONDS + HOUR_IN_SECONDS);
     [$code, $operationsDraft] = api($editor, 'POST', 'events', ['action' => 'publish', 'data' => $operationsEvent]);
     check($code === 201 && $operationsDraft['hasLive'], 'editor publishes a capacity-managed event');
     $request = new WP_REST_Request('GET', '/sonnenblume/v1/registrations');
@@ -324,6 +326,16 @@ try {
     check(api(0, 'GET', 'registrations/' . $confirmedToken)[1]['status'] === 'confirmed', 'private token returns only registration status data');
     check(api(0, 'DELETE', 'registrations/' . $confirmedToken)[1]['status'] === 'cancelled', 'private token cancels a registration');
     check(api(0, 'GET', 'registrations/' . $waitlistToken)[1]['status'] === 'confirmed', 'cancellation promotes the earliest fitting waitlist entry');
+    $elapsed = $operationsEvent;
+    $elapsed['slug'] = 'operations-elapsed';
+    $elapsed['startsAt'] = gmdate(DATE_ATOM, time() - HOUR_IN_SECONDS);
+    $elapsed['endsAt'] = gmdate(DATE_ATOM, time() + HOUR_IN_SECONDS);
+    check(api($editor, 'POST', 'events', ['action' => 'publish', 'data' => $elapsed])[0] === 201, 'fixture remains marked upcoming after its start time');
+    $request->set_param('event', 'operations-elapsed');
+    check(rest_do_request($request)->get_status() === 404, 'availability closes when an event begins');
+    $elapsedRegistration = $registration;
+    $elapsedRegistration['eventSlug'] = 'operations-elapsed';
+    check(api(0, 'POST', 'registrations', $elapsedRegistration)[0] === 404, 'registration cannot reopen a started event even if the editorial status is still upcoming');
     $contact = [
         'locale' => 'uk', 'name' => 'Тестова людина', 'email' => 'contact@example.invalid',
         'topic' => 'volunteering', 'message' => 'Хочу допомогти на подіях.',

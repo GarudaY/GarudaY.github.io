@@ -12,6 +12,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { verifyProductionExport } from "./verify-production-export.mjs";
+import { productionContentFile, validateProductionContent } from "./production-content.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaultSource = path.join(root, ".pages-out");
@@ -20,6 +21,7 @@ const excludedTopLevel = new Set([
   ".github",
   ".nojekyll",
   "legacy-redirects.htaccess",
+  productionContentFile,
 ]);
 const protectedWordPressPaths = new Set([
   ".htaccess",
@@ -89,11 +91,26 @@ export async function prepareProductionUpload({
   destination = defaultDestination,
   siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://sonnenblume-mg.com",
   apiMode = process.env.NEXT_PUBLIC_API_MODE || "wordpress",
+  requireEditorial = process.env.SNB_REQUIRE_EDITORIAL_CONTENT === "1",
+  sourceCommit = process.env.SNB_PRODUCTION_SOURCE_COMMIT,
 } = {}) {
   source = path.resolve(source);
   destination = path.resolve(destination);
   assertGeneratedDirectory(destination);
-  await verifyProductionExport(source, siteUrl, apiMode);
+  if (sourceCommit !== undefined && (typeof sourceCommit !== "string" || !/^[a-f0-9]{40}$/.test(sourceCommit))) {
+    throw new Error("Invalid production source commit; use the full checked-out Git SHA");
+  }
+  if (!(await verifyProductionExport(source, siteUrl, apiMode))) {
+    throw new Error("A preview export cannot be packaged for production.");
+  }
+  const metadata = await readFile(path.join(source, productionContentFile), "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  const content = metadata === null ? null : validateProductionContent(JSON.parse(metadata));
+  if (requireEditorial && content?.source !== "editorial") {
+    throw new Error("A fresh build from the association's editorial WordPress is required.");
+  }
 
   await rm(destination, { recursive: true, force: true });
   const webroot = path.join(destination, "webroot");
@@ -121,17 +138,23 @@ export async function prepareProductionUpload({
     serverConfig,
     "merge-production-htaccess.mjs",
   );
+  const serverEntries = [legacyRules, htaccessMergeTool];
+  if (metadata !== null) {
+    await writeFile(path.join(serverConfig, productionContentFile), metadata, "utf8");
+    serverEntries.push(await describeFile(serverConfig, productionContentFile));
+  }
   const totalBytes = described.reduce((sum, item) => sum + item.bytes, 0);
   const manifest = {
     schema: 1,
     siteUrl: siteUrl.replace(/\/$/, ""),
     generatedAt: new Date().toISOString(),
+    ...(sourceCommit === undefined ? {} : { sourceCommit }),
     webroot: {
       files: described.length,
       bytes: totalBytes,
       entries: described,
     },
-    serverConfig: [legacyRules, htaccessMergeTool],
+    serverConfig: serverEntries,
   };
   await writeFile(
     path.join(destination, "production-upload-manifest.json"),

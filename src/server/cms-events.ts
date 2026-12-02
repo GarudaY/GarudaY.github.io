@@ -4,6 +4,7 @@ import { events } from "@/content/mock/events";
 import { parseCmsEvents } from "@/lib/cms-events";
 import { wordpressNewsEndpoint } from "@/lib/verein-updates";
 import snapshot from "@/content/cms-static-snapshot.json";
+import { snapshotImage } from "@/server/cms-static-media";
 
 async function loadPublishedEvents(buildOnly: boolean) {
   const isExport = process.env.GITHUB_PAGES_EXPORT === "true";
@@ -29,7 +30,11 @@ async function loadPublishedEvents(buildOnly: boolean) {
       throw new Error(
         "A matching published CMS snapshot is required for Pages export",
       );
-    return parseCmsEvents(snapshot.events, endpoint);
+    return parseCmsEvents(snapshot.events, endpoint).map((event) => ({
+      ...event,
+      image: snapshotImage(event.image),
+      gallery: event.gallery.map(snapshotImage),
+    }));
   }
   const response = await fetch(endpoint, {
     ...(process.env.NODE_ENV === "development"

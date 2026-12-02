@@ -8,23 +8,13 @@ import type { RegistrationAvailability } from "@/types/operations";
 export function EventSeatAvailability({
   eventSlug,
   locale,
-  initialAvailable,
-  capacity,
-  registrationLabel,
 }: {
   eventSlug: string;
   locale: Locale;
-  initialAvailable: number;
-  capacity: number;
-  registrationLabel: string;
 }) {
-  const [availability, setAvailability] = useState<RegistrationAvailability>({
-    eventSlug,
-    capacity,
-    remainingSeats: initialAvailable,
-    confirmedParticipants: 0,
-    waitlistPeople: 0,
-  });
+  const [availability, setAvailability] = useState<
+    RegistrationAvailability | "loading" | "closed" | "unavailable"
+  >("loading");
 
   const refresh = useCallback(async () => {
     try {
@@ -34,9 +24,11 @@ export function EventSeatAvailability({
       );
       if (response.ok) {
         setAvailability((await response.json()) as RegistrationAvailability);
+      } else {
+        setAvailability(response.status === 404 ? "closed" : "unavailable");
       }
     } catch {
-      // The server-rendered value remains a safe fallback when live refresh fails.
+      setAvailability("unavailable");
     }
   }, [eventSlug]);
 
@@ -49,9 +41,25 @@ export function EventSeatAvailability({
     };
   }, [refresh]);
 
+  const isUk = locale === "uk";
+  if (typeof availability === "string") {
+    const messages = {
+      loading: isUk
+        ? "Перевіряємо вільні місця…"
+        : "Freie Plätze werden geprüft…",
+      closed: isUk ? "Реєстрацію закрито." : "Die Anmeldung ist geschlossen.",
+      unavailable: isUk
+        ? "Не вдалося перевірити вільні місця."
+        : "Freie Plätze konnten nicht abgerufen werden.",
+    };
+    return <span aria-live="polite">{messages[availability]}</span>;
+  }
+
   return (
     <span aria-live="polite">
-      {availability.remainingSeats} / {availability.capacity}
+      {isUk
+        ? `Вільні місця: ${availability.remainingSeats} із ${availability.capacity}`
+        : `Freie Plätze: ${availability.remainingSeats} von ${availability.capacity}`}
       {availability.waitlistPeople > 0 ? (
         <span className="mt-1 block text-xs">
           {locale === "uk"
@@ -59,13 +67,13 @@ export function EventSeatAvailability({
             : `Warteliste: ${availability.waitlistPeople}`}
         </span>
       ) : null}
-      <span className="mt-1 block text-xs font-medium">
-        {availability.remainingSeats === 0
-          ? locale === "uk"
-            ? "Місць немає — нові заявки потраплять у чергу"
-            : "Ausgebucht — neue Anmeldungen kommen auf die Warteliste"
-          : registrationLabel}
-      </span>
+      {availability.remainingSeats === 0 ? (
+        <span className="mt-1 block text-xs font-medium">
+          {isUk
+            ? "Нові заявки потраплять у чергу."
+            : "Neue Anmeldungen kommen auf die Warteliste."}
+        </span>
+      ) : null}
     </span>
   );
 }
