@@ -8,6 +8,7 @@ type PageHeaderProps = {
   description?: string;
   children?: ReactNode;
   visual?: ReactNode;
+  spacing?: "default" | "compact";
   className?: string;
   descriptionClassName?: string;
 };
@@ -18,11 +19,18 @@ export function PageHeader({
   description,
   children,
   visual,
+  spacing = "default",
   className,
   descriptionClassName,
 }: PageHeaderProps) {
   return (
-    <div className={cn("page-header-wash py-12 sm:py-16", className)}>
+    <div
+      className={cn(
+        "page-header-wash",
+        spacing === "compact" ? "pt-8 pb-6 sm:pt-12 sm:pb-8" : "py-12 sm:py-16",
+        className,
+      )}
+    >
       <Container>
         <div
           className={cn(

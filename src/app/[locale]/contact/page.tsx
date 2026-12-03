@@ -43,6 +43,7 @@ export default async function ContactPage({ params }: PageProps) {
   return (
     <>
       <PageHeader
+        spacing="compact"
         eyebrow={locale === "uk" ? "Контакти" : "Kontakt"}
         title={
           locale === "uk"
@@ -65,8 +66,8 @@ export default async function ContactPage({ params }: PageProps) {
           ]}
         />
       </PageHeader>
-      <Section>
-        <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr]">
+      <Section className="pt-6 sm:pt-8 lg:pt-10">
+        <div className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr] lg:gap-8">
           <ContactCard contact={settings.contact} locale={locale} />
           <ContactForm locale={locale} />
         </div>

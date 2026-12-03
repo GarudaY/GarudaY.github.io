@@ -43,6 +43,7 @@ export default async function CoursesPage({ params }: PageProps) {
   return (
     <>
       <PageHeader
+        spacing="compact"
         eyebrow={locale === "uk" ? "Каталог" : "Katalog"}
         title={
           locale === "uk"
@@ -57,8 +58,8 @@ export default async function CoursesPage({ params }: PageProps) {
           ]}
         />
       </PageHeader>
-      <Section>
-        <div className="mb-7 flex flex-col gap-3 rounded-[18px] border border-yellow/50 bg-yellow/12 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <Section className="pt-6 sm:pt-8 lg:pt-10">
+        <div className="mb-6 flex flex-col gap-2 rounded-[18px] border border-yellow/50 bg-yellow/12 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-5">
           <div>
             <p className="font-bold text-blue-strong">
               {locale === "uk"
