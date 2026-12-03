@@ -132,11 +132,7 @@ final class Sonnenblume_Operations {
     }
 
     private static function send_notification($target, $subject, $body, $reply_email, $reply_name) {
-        $headers = [
-            'Content-Type: text/plain; charset=UTF-8',
-            'Reply-To: ' . $reply_name . ' <' . $reply_email . '>',
-        ];
-        return wp_mail($target, $subject, $body, $headers);
+        return Sonnenblume_Operations_Mail::send($target, $subject, $body, $reply_email, $reply_name);
     }
 
     public static function create_contact($request) {

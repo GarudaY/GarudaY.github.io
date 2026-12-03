@@ -341,7 +341,9 @@ try {
         'topic' => 'volunteering', 'message' => 'Хочу допомогти на подіях.',
         'context' => 'volunteering-events', 'consent' => true, 'company' => '',
     ];
+    add_filter('pre_wp_mail', '__return_false', PHP_INT_MAX);
     [$code, $contactReceipt] = api(0, 'POST', 'contact', $contact);
+    remove_filter('pre_wp_mail', '__return_false', PHP_INT_MAX);
     check($code === 201 && str_starts_with($contactReceipt['reference'], 'MSG-'), 'contact request is stored before email delivery');
     check(api(0, 'POST', 'contact', $contact)[0] === 409, 'duplicate contact request is rejected');
     $membership = $contact; $membership['topic'] = 'membership'; $membership['email'] = 'member@example.invalid';
@@ -349,6 +351,8 @@ try {
     global $wpdb;
     $storedContact = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}snb_contacts WHERE reference = %s", $contactReceipt['reference']), ARRAY_A);
     check($storedContact['notification_target'] === 'vorstand@sonnenblume-mg.com' && $storedContact['context'] === 'volunteering-events', 'contact routing and selected volunteer context are stored safely');
+    check($storedContact['status'] === 'new' && $storedContact['notification_status'] === 'failed'
+        && $contactReceipt['notificationStatus'] === 'failed', 'a mail failure leaves an actionable application in the queue');
     wp_set_current_user($editor);
     check(current_user_can('snb_manage_operations'), 'editor can manage applications without administrator access');
     $wpdb->query("DELETE FROM {$wpdb->prefix}snb_contacts");

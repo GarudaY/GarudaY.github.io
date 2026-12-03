@@ -6,6 +6,17 @@ import { parseCmsPeople } from "../src/lib/cms-people.ts";
 
 const runtime = await startWordPress({ port: 9401 });
 try {
+  const mailTest = await readFile(
+    new URL("../cms/wordpress/tests/operations-mail.php", import.meta.url),
+    "utf8",
+  );
+  const mailTestResult = await runtime.playground.run({ code: mailTest });
+  assert.equal(mailTestResult.exitCode, 0, mailTestResult.errors || mailTestResult.text);
+  const mailChecks = JSON.parse(mailTestResult.text);
+  assert.equal(mailChecks.error, undefined);
+  assert.ok(mailChecks.checks.length >= 12);
+  for (const check of mailChecks.checks) console.log(`PASS: ${check}`);
+
   const code = await readFile(
     new URL("../cms/wordpress/tests/workflow.php", import.meta.url),
     "utf8",
