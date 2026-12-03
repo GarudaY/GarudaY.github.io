@@ -21,6 +21,7 @@ import time
 
 EXPECTED_SITE = "https://sonnenblume-mg.com"
 EXPECTED_CONFIRMATION = "sonnenblume-mg.com"
+CMS_PUBLICATION_FILE = "cms-publication.json"
 PROTECTED_ROOT_PATHS = {
     ".htaccess",
     ".htpasswd",
@@ -377,7 +378,12 @@ def main():
     if not os.environ.get("SNB_FTPS_USER") or not os.environ.get("SNB_FTPS_PASSWORD"):
         raise SystemExit("SNB_FTPS_USER and SNB_FTPS_PASSWORD are required")
     ensure_directories(args.host, remote_root, files)
-    upload(args.host, source, remote_root, files, workers=args.workers)
+    content = [item for item in files if item["path"] != CMS_PUBLICATION_FILE]
+    publication = [item for item in files if item["path"] == CMS_PUBLICATION_FILE]
+    if content:
+        upload(args.host, source, remote_root, content, workers=args.workers)
+    if publication:
+        upload(args.host, source, remote_root, publication, workers=1)
     print(
         "Static production files staged and re-downloaded for SHA-256 verification. "
         ".htaccess was not changed; traffic was not switched.",

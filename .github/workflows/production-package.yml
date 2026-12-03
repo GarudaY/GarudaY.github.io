@@ -12,6 +12,7 @@ on:
       - "scripts/legacy-redirects.mjs"
       - "scripts/merge-production-htaccess.mjs"
       - "scripts/prepare-cms-snapshot.mjs"
+      - "scripts/cms-publication.mjs"
       - "scripts/snapshot-cms-media.mjs"
       - "scripts/production-content.mjs"
       - "scripts/verify-editorial-release-2026-11.mjs"

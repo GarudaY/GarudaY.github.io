@@ -271,6 +271,9 @@
       throw new Error(response.status === 401 || result.code === "rest_cookie_invalid_nonce"
         ? "Сесія закінчилася. Скопіюйте незбережений текст і увійдіть знову."
         : result.message || "Не вдалося зберегти.");
+    if (["publish", "archive"].includes(body?.action)) {
+      window.dispatchEvent(new Event("snb:published-content-changed"));
+    }
     return result;
   }
   function setBusy(value) {

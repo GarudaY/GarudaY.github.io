@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cmsPublicationFile } from "./cms-publication.mjs";
 import {
   findLatestBackup,
   runPreflight,
@@ -80,7 +81,10 @@ export async function verifyRemoteSamples(
     manifest.webroot?.entries?.map((entry) => [entry.path, entry]) || [],
   );
   const verified = [];
-  for (const relative of remoteSamplePaths) {
+  const samples = byPath.has(cmsPublicationFile)
+    ? [...remoteSamplePaths, cmsPublicationFile]
+    : remoteSamplePaths;
+  for (const relative of samples) {
     const entry = byPath.get(relative);
     if (!entry)
       throw new Error(`Remote sample is missing from manifest: ${relative}`);

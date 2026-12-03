@@ -52,6 +52,7 @@ test("production staging verifies critical remote files byte-for-byte", async ()
     ["robots.txt", Buffer.from("robots")],
     ["sitemap.xml", Buffer.from("sitemap")],
     ["images/donation/bank-transfer-epc-qr.png", Buffer.from("qr")],
+    ["cms-publication.json", Buffer.from("publication receipt")],
   ]);
   try {
     await mkdir(fixture, { recursive: true });
@@ -78,7 +79,13 @@ test("production staging verifies critical remote files byte-for-byte", async ()
       return new Response(samples.get(relative), { status: 200 });
     };
     const verified = await verifyRemoteSamples(fixture, { fetchImpl });
-    assert.equal(verified.length, 5);
+    assert.equal(verified.length, 6);
+    assert.equal(verified.at(-1), "/cms-publication.json");
+
+    const savedReceipt = samples.get("cms-publication.json");
+    samples.set("cms-publication.json", Buffer.from("old receipt"));
+    await assert.rejects(verifyRemoteSamples(fixture, { fetchImpl }), /checksum mismatch: \/cms-publication\.json/);
+    samples.set("cms-publication.json", savedReceipt);
 
     samples.set("robots.txt", Buffer.from("tampered"));
     await assert.rejects(

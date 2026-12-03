@@ -16,6 +16,8 @@ on:
       - "scripts/test-cms-volunteer.mjs"
       - "scripts/test-cms-partners.mjs"
       - "scripts/test-cms-admin.mjs"
+      - "scripts/test-cms-publication.mjs"
+      - "scripts/cms-publication.mjs"
       - "src/lib/verein-updates.ts"
       - "src/lib/cms-people.ts"
       - "src/lib/cms-courses.ts"

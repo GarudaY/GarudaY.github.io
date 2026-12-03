@@ -49,7 +49,7 @@ jobs:
         run: npm run test:routing
 
       - name: Check published CMS schemas and editor
-        run: node --experimental-strip-types --test scripts/test-cms-updates.mjs scripts/test-cms-people.mjs scripts/test-cms-courses.mjs scripts/test-cms-events.mjs scripts/test-cms-volunteer.mjs scripts/test-cms-partners.mjs scripts/test-cms-admin.mjs
+        run: node --experimental-strip-types --test scripts/test-cms-updates.mjs scripts/test-cms-people.mjs scripts/test-cms-courses.mjs scripts/test-cms-events.mjs scripts/test-cms-volunteer.mjs scripts/test-cms-partners.mjs scripts/test-cms-admin.mjs scripts/test-cms-publication.mjs
 
       - name: Check email routing and donation QR
         run: npm run test:notifications

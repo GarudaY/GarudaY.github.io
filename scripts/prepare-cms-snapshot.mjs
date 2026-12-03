@@ -13,6 +13,7 @@ import {
 } from "../src/lib/cms-volunteer.ts";
 import { cmsPartnerSchema, parseCmsPartners } from "../src/lib/cms-partners.ts";
 import { snapshotCmsMedia } from "./snapshot-cms-media.mjs";
+import { cmsPublicationFile, cmsPublicationReceipt } from "./cms-publication.mjs";
 
 const root = resolve(".");
 const work = resolve(process.argv[2] || ".pages-work");
@@ -56,6 +57,7 @@ let snapshot = {
 };
 if (base) {
   const endpoint = wordpressNewsEndpoint(base);
+  const publicBodies = new Map();
   const feed = async (collection) => {
     const url = new URL(endpoint);
     url.searchParams.set("rest_route", `/sonnenblume/v1/${collection}/public`);
@@ -77,6 +79,7 @@ if (base) {
     }
     const text = await response.text();
     if (text.length > 2_000_000) throw new Error("CMS snapshot too large");
+    publicBodies.set(collection, text);
     return JSON.parse(text);
   };
   const [news, people, courses, events, volunteer, partners] =
@@ -135,6 +138,11 @@ if (base) {
       items: cmsPartnerSchema.array().parse(partners.items),
     },
   };
+  await writeFile(
+    join(work, "public", cmsPublicationFile),
+    JSON.stringify(cmsPublicationReceipt(publicBodies)),
+    { encoding: "utf8", flag: "wx" },
+  );
   console.log(
     `Captured one published CMS snapshot: ${snapshot.news.items.length} news, ${snapshot.people.items.length} profiles, ${snapshot.courses.items.length} courses, ${snapshot.events.items.length} events, ${snapshot.volunteer.items.length} volunteer tasks, ${snapshot.partners.items.length} partners and ${Object.keys(media).length} image URLs.`,
   );

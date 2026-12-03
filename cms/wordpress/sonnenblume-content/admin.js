@@ -729,6 +729,9 @@
           ? "Сесія закінчилася. Скопіюйте незбережений текст і увійдіть знову."
           : result.message || "Не вдалося зберегти. Спробуйте пізніше.",
       );
+    if (["publish", "archive"].includes(body?.action)) {
+      window.dispatchEvent(new Event("snb:published-content-changed"));
+    }
     return result;
   }
   function setBusy(value) {

@@ -20,6 +20,7 @@ NEW = "uk/events/new-event/index.html"
 HOME = "de/index.html"
 ASSET = "_next/static/chunks/last-release.js"
 PHOTO = "cms-media/" + "a" * 64 + ".webp"
+RECEIPT = MODULE.STAGE.CMS_PUBLICATION_FILE
 
 
 class FakeServer:
@@ -91,8 +92,8 @@ class RefreshTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.previous = Path(temp.name) / "previous"
         self.target = Path(temp.name) / "target"
-        old = {HOME: b"old homepage", RETIRE: b"archived", PAYLOAD: b"archived payload", ASSET: b"js", PHOTO: b"image"}
-        new = {HOME: b"new homepage", NEW: b"new event"}
+        old = {HOME: b"old homepage", RETIRE: b"archived", PAYLOAD: b"archived payload", ASSET: b"js", PHOTO: b"image", RECEIPT: b"prior receipt"}
+        new = {HOME: b"new homepage", NEW: b"new event", RECEIPT: b"target receipt"}
         package(self.previous, old, older=True)
         package(self.target, new)
         self.fake = FakeServer({**old, "wp-content/uploads/untouched.png": b"unrelated"})
@@ -103,7 +104,7 @@ class RefreshTests(unittest.TestCase):
         self.transaction.apply(lambda: self.fake, verifier)
 
     def test_success_updates_and_archives_but_retains_wp_and_old_chunks(self):
-        expected = {"/" + HOME: b"new homepage", "/" + NEW: b"new event", "/" + ASSET: b"js", "/wp-content/uploads/untouched.png": b"unrelated"}
+        expected = {"/" + HOME: b"new homepage", "/" + NEW: b"new event", "/" + ASSET: b"js", "/" + RECEIPT: b"target receipt", "/wp-content/uploads/untouched.png": b"unrelated"}
 
         def verify_http():
             self.assertNotIn("/de/people/archived-name", self.fake.directories)
@@ -112,7 +113,7 @@ class RefreshTests(unittest.TestCase):
         self.apply(verify_http)
         self.assertEqual(self.fake.files, expected)
         self.assertNotIn(self.transaction.lock, self.fake.directories)
-        self.assertEqual(self.fake.renames, ["/" + NEW, "/" + HOME])
+        self.assertEqual(self.fake.renames, ["/" + NEW, "/" + HOME, "/" + RECEIPT])
 
     def test_http_failure_restores_every_file_and_removes_new_route(self):
         def verify_http():
@@ -122,6 +123,7 @@ class RefreshTests(unittest.TestCase):
             self.apply(verify_http)
         self.assertEqual(self.fake.files, self.baseline)
         self.assertNotIn("/uk/events/new-event", self.fake.directories)
+        self.assertEqual(self.fake.renames[-1], "/" + RECEIPT)
 
     def test_missing_baseline_or_refused_atomic_overwrite_preserves_live_bytes(self):
         self.fake.files["/" + NEW] = b"not owned by this release"

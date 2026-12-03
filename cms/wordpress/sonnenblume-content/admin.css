@@ -1,3 +1,33 @@
+.snb-publication-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 1540px;
+  margin: 20px 24px 0;
+  padding: 12px 16px;
+  color: #183b56;
+  background: #fff;
+  border: 1px solid #d7e1e5;
+  border-inline-start: 4px solid #7295ac;
+  border-radius: 10px;
+}
+.snb-publication-status p {
+  margin: 4px 0 0;
+}
+.snb-publication-status[data-state="current"] {
+  border-inline-start-color: #3d8268;
+}
+.snb-publication-status[data-state="pending"] {
+  border-inline-start-color: #c78827;
+}
+@media (max-width: 600px) {
+  .snb-publication-status {
+    margin: 12px 12px 0;
+  }
+}
+
 .snb-app {
   --snb-blue: #183b56;
   --snb-yellow: #f5cb49;

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "dev:cms": "node --experimental-strip-types scripts/dev-wordpress.mjs",
     "dev:with-cms": "node scripts/dev-with-cms.mjs",
-    "test:cms": "node --experimental-strip-types --test scripts/test-cms-updates.mjs scripts/test-cms-people.mjs scripts/test-cms-courses.mjs scripts/test-cms-events.mjs scripts/test-cms-volunteer.mjs scripts/test-cms-partners.mjs scripts/test-cms-admin.mjs && node --experimental-strip-types scripts/test-wordpress.mjs",
+    "test:cms": "node --experimental-strip-types --test scripts/test-cms-updates.mjs scripts/test-cms-people.mjs scripts/test-cms-courses.mjs scripts/test-cms-events.mjs scripts/test-cms-volunteer.mjs scripts/test-cms-partners.mjs scripts/test-cms-admin.mjs scripts/test-cms-publication.mjs && node --experimental-strip-types scripts/test-wordpress.mjs",
     "test:cms:frontend": "node scripts/smoke-cms-frontend.mjs && node --experimental-strip-types scripts/smoke-cms-people-frontend.mjs && node --experimental-strip-types scripts/smoke-cms-courses-frontend.mjs && node --experimental-strip-types scripts/smoke-cms-events-frontend.mjs && node --experimental-strip-types scripts/smoke-cms-volunteer-frontend.mjs && node --experimental-strip-types scripts/smoke-cms-partners-frontend.mjs",
     "test:cms:delivery": "node scripts/test-cms-delivery.mjs",
     "qa:cms:publish": "node scripts/qa-cms-fixtures.mjs publish",

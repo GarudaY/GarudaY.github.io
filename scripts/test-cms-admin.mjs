@@ -102,6 +102,7 @@ async function app(canPublish = true, collection = "updates") {
   const root = new Node("div");
   const records = new Map();
   const requests = [];
+  const events = [];
   let failure = null;
   let pending = null;
   const mediaHandlers = {};
@@ -216,11 +217,13 @@ async function app(canPublish = true, collection = "updates") {
         },
         confirm: () => true,
         addEventListener() {},
+        dispatchEvent: (event) => events.push(event.type),
       },
       wp: { media },
       fetch: fetcher,
       URL,
       AbortSignal,
+      Event,
       structuredClone,
       Date,
       Number,
@@ -234,6 +237,7 @@ async function app(canPublish = true, collection = "updates") {
     root,
     records,
     requests,
+    events,
     button: (text) =>
       root.querySelectorAll("button").find((node) => node.textContent === text),
     field: (name) =>

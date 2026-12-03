@@ -65,12 +65,14 @@ def build_plan(previous, target, *, fresh=True):
         static_path(relative)
         (additions if before is None else updates).append((relative, before, entry))
     for relative, entry in sorted(old.items()):
-        if relative not in new and (ARCHIVE_PATH.fullmatch(relative) or ARCHIVE_IMAGE.fullmatch(relative)):
+        if relative not in new and (relative == STAGE.CMS_PUBLICATION_FILE or ARCHIVE_PATH.fullmatch(relative) or ARCHIVE_IMAGE.fullmatch(relative)):
             static_path(relative)
             retirements.append((relative, entry, None))
     # Old hashed JS/CSS stay available for visitors who opened pages before this update.
     identity = hashlib.sha256(prior_raw + b"\0" + proposed_raw).hexdigest().encode("ascii")
-    return identity, additions + updates + retirements
+    content = additions + updates + retirements
+    # A version marker is only credible after its pages and archival changes are in place.
+    return identity, sorted(content, key=lambda change: change[0] == STAGE.CMS_PUBLICATION_FILE)
 
 
 class StaticRefresh:
@@ -183,7 +185,7 @@ class StaticRefresh:
             if live != self.expected(after):
                 raise RuntimeError(f"Unrecognized production bytes; recovery stopped: {relative}")
             pending.append((relative, before, live))
-        for relative, before, live in pending:
+        for relative, before, live in sorted(pending, key=lambda change: change[0] == STAGE.CMS_PUBLICATION_FILE):
             self.replace(ftp, relative, self.previous, before, live)
         self.prune_archived_directories(ftp, [relative for relative, before, _ in pending if before is None])
 
@@ -196,9 +198,15 @@ class StaticRefresh:
                 acquired = True
                 self.verify_baseline(ftp)
                 for relative, before, after in self.changes:
+                    if relative == STAGE.CMS_PUBLICATION_FILE:
+                        continue
                     attempted.append((relative, before, after))
                     self.replace(ftp, relative, self.target, after, self.expected(before))
                 self.prune_archived_directories(ftp, [relative for relative, _, after in self.changes if after is None])
+                for relative, before, after in self.changes:
+                    if relative == STAGE.CMS_PUBLICATION_FILE:
+                        attempted.append((relative, before, after))
+                        self.replace(ftp, relative, self.target, after, self.expected(before))
             # Do not keep an FTPS session idle while fetching all public URLs.
             verify_http()
         except (Exception, KeyboardInterrupt) as failure:
