@@ -7,6 +7,11 @@ import { promisify } from "node:util";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 import { buildBackupSummary } from "./backup-production.mjs";
+import {
+  cmsPublicationFile,
+  validateCmsPublicationReceipt,
+  verifyProductionCms,
+} from "./cms-publication.mjs";
 import { mergeHtaccess } from "./merge-production-htaccess.mjs";
 import {
   productionContentFile,
@@ -158,6 +163,9 @@ export async function verifyProductionPackage(
   const content = manifest.serverConfig.some(({ path }) => path === productionContentFile)
     ? validateProductionContent(JSON.parse(await readFile(path.join(serverConfig, productionContentFile), "utf8")))
     : null;
+  const publication = expectedFiles.includes(cmsPublicationFile)
+    ? validateCmsPublicationReceipt(JSON.parse(await readFile(path.join(webroot, cmsPublicationFile), "utf8")))
+    : null;
   return {
     files: manifest.webroot.files,
     bytes: totalBytes,
@@ -166,6 +174,7 @@ export async function verifyProductionPackage(
     ageHours,
     fresh: ageHours <= maxAgeHours,
     content,
+    publication,
     ...(includeEntries ? { entries: manifest.webroot.entries } : {}),
   };
 }
@@ -190,7 +199,7 @@ export async function findLatestBackup(documentsDirectory) {
 
 export async function inspectBackup(
   backupDirectory,
-  { now = Date.now(), maxAgeHours = DEFAULT_MAX_AGE_HOURS, requireSummary = false } = {},
+  { now = Date.now(), maxAgeHours = DEFAULT_MAX_AGE_HOURS, requireSummary = false, requireRestore = false } = {},
 ) {
   const incomplete = await stat(path.join(backupDirectory, "INCOMPLETE.txt")).catch(
     (error) => {
@@ -203,7 +212,7 @@ export async function inspectBackup(
     if (error.code !== "ENOENT") throw error;
     return null;
   });
-  if (summaryText === null && requireSummary) {
+  if (summaryText === null && (requireSummary || requireRestore)) {
     throw new Error("Live deployment requires a completed backup-summary.json with recorded hashes");
   }
 
@@ -262,6 +271,7 @@ export async function inspectBackup(
   }
   let completedAt = Number.POSITIVE_INFINITY;
   let wpConfigSource = null;
+  let databaseRestore = null;
   if (summaryText !== null) {
     const recorded = JSON.parse(summaryText);
     completedAt = Date.parse(recorded?.completedAt);
@@ -275,6 +285,28 @@ export async function inspectBackup(
       }
     }
     wpConfigSource = actual.wpConfigSource;
+    if (requireRestore) {
+      const restorePath = path.join(backupDirectory, "database-restore-proof.json");
+      const text = await readFile(restorePath, "utf8").catch((error) => {
+        if (error.code === "ENOENT") {
+          throw new Error("Live deployment requires a successful isolated restore of this SQL dump (database-restore-proof.json).");
+        }
+        throw error;
+      });
+      const proof = JSON.parse(text);
+      const verifiedAt = Date.parse(proof?.verifiedAt);
+      if (
+        !Number.isFinite(verifiedAt) || verifiedAt < completedAt || verifiedAt > now + 15 * 60_000 ||
+        proof.sourceDatabase !== actual.database || proof.sha256 !== actual.databaseSha256 ||
+        proof.tablesRestored !== actual.databaseTables || proof.tablesPassedCheck !== actual.databaseTables ||
+        proof.nonemptyCoreTables !== 5 || proof.canonicalOptionsMatched !== 2 ||
+        proof.isolation !== "private Windows named pipe, TCP and events disabled" ||
+        proof.serverStopped !== true || proof.applicationRun !== false || proof.mailSent !== false
+      ) {
+        throw new Error("Database restore proof does not verify this backup's tables, dump checksum and isolation.");
+      }
+      databaseRestore = { verifiedAt: new Date(verifiedAt).toISOString(), tables: actual.databaseTables };
+    }
   }
   const capturedAt = Math.min(manifestStat.mtimeMs, databaseStat.mtimeMs, completedAt);
   const ageHours = (now - capturedAt) / 3_600_000;
@@ -287,6 +319,7 @@ export async function inspectBackup(
     capturedAt: new Date(capturedAt).toISOString(),
     ageHours,
     summaryVerified: summaryText !== null,
+    databaseRestore,
     wpConfigSource,
     fresh: ageHours <= maxAgeHours,
   };
@@ -648,6 +681,7 @@ export async function runPreflight({
 } = {}) {
   const results = [];
   let content = null;
+  let publication = null;
   let packageEntries = null;
   let backupConfig = null;
   try {
@@ -659,6 +693,7 @@ export async function runPreflight({
     });
     packageEntries = entries;
     content = packageState.content;
+    publication = packageState.publication;
     results.push(
       result(
         packageState.fresh ? "pass" : "block",
@@ -687,13 +722,14 @@ export async function runPreflight({
         maxAgeHours,
         now,
         requireSummary: live,
+        requireRestore: live,
       });
       backupConfig = backupState.wpConfigSource;
       results.push(
         result(
           backupState.fresh ? "pass" : "block",
           "fresh-backup",
-          `Files + database backup is ${backupState.ageHours.toFixed(1)} hours old (${backupState.files} files).`,
+          `Files + database backup is ${backupState.ageHours.toFixed(1)} hours old (${backupState.files} files)${backupState.databaseRestore ? ", and the SQL restore passed" : ""}.`,
           backupState,
         ),
       );
@@ -714,6 +750,12 @@ export async function runPreflight({
   }
   if (live) {
     results.push(...(await inspectLiveProduction(siteUrl)));
+    try {
+      const count = await verifyProductionCms(publication, siteUrl);
+      results.push(result("pass", "production-cms-publication", "Package matches all " + count + " published WordPress feeds on the main domain."));
+    } catch (error) {
+      results.push(result("block", "production-cms-publication", error.message));
+    }
     try {
       const count = await verifyProductionRegistrations(content, siteUrl);
       results.push(result("pass", "production-editorial-content", `Editorial export verified against production availability for ${count} open event(s).`));

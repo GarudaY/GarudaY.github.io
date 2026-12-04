@@ -33,6 +33,8 @@ on:
       - "scripts/prepare-cms-snapshot.mjs"
       - "scripts/snapshot-cms-media.mjs"
       - "scripts/production-content.mjs"
+      - "scripts/verify-production-cutover.mjs"
+      - "scripts/test-production-cutover.mjs"
       - "scripts/production-archive.mjs"
       - "scripts/test-production-archive.mjs"
       - "scripts/refresh-production.mjs"
@@ -71,7 +73,9 @@ jobs:
       - name: Test email routing and donation QR
         run: npm run test:notifications
       - name: Test WordPress backup integrity gate
-        run: python3 scripts/test-wordpress-backup.py && python3 scripts/test-production-deploy.py && python3 scripts/test-production-switch.py && python3 scripts/test-production-refresh.py
+        run: |
+          python3 -m py_compile scripts/verify-wordpress-db-restore.py
+          python3 scripts/test-wordpress-backup.py && python3 scripts/test-production-deploy.py && python3 scripts/test-production-switch.py && python3 scripts/test-production-refresh.py
       - name: Test the approved media update without accessing staging
         run: node --experimental-strip-types --test scripts/test-staging-review-media.mjs
       - run: npm run test:cms

@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import { buildBackupSummary } from "./backup-production.mjs";
+import {
+  cmsPublicationReceipt,
+  publicCmsCollections,
+  verifyProductionCms,
+} from "./cms-publication.mjs";
 import { describeProductionContent, verifyProductionRegistrations } from "./production-content.mjs";
 import {
   inspectBackup,
@@ -22,6 +27,32 @@ const now = Date.parse("2026-09-26T12:00:00.000Z");
 const registration = { slug: "workshop", capacity: 8, startsAt: "2027-01-25T16:00:00+01:00" };
 const editorial = { schema: 1, source: "editorial", registrations: [registration] };
 const siteUrl = "https://sonnenblume-mg.com";
+
+test("live editorial check requires all six snapshotted feeds even without event registrations", async () => {
+  const bodies = new Map(publicCmsCollections.map((name) =>
+    [name, JSON.stringify({ schemaVersion: 1, items: [{ id: name }] })],
+  ));
+  const receipt = cmsPublicationReceipt(bodies, new Date(now));
+  const calls = new Set();
+  const noRequest = () => assert.fail("Unexpected request without a valid receipt");
+  await assert.rejects(verifyProductionCms(null, siteUrl, noRequest), /lacks a WordPress publication receipt/);
+  await assert.rejects(verifyProductionCms({ ...receipt, collections: {} }, siteUrl, noRequest), /Invalid production WordPress publication receipt/);
+  const probe = (different, missing) => async (url, options) => {
+    assert.equal(url.origin, siteUrl);
+    assert.equal(url.pathname, "/index.php");
+    assert.equal(options.method ?? "GET", "GET");
+    assert.equal(options.redirect, "error");
+    const [, name] = url.searchParams.get("rest_route").match(/^\/sonnenblume\/v1\/([a-z]+)\/public$/);
+    calls.add(name);
+    if (missing === name) return Response.json({ code: "rest_no_route" }, { status: 404 });
+    const payload = different === name ? '{"schemaVersion":1,"items":[]}' : bodies.get(name);
+    return new Response(payload, { headers: { "Content-Type": "application/json; charset=UTF-8" } });
+  };
+  assert.equal(await verifyProductionCms(receipt, siteUrl, probe()), 6);
+  assert.deepEqual([...calls].sort(), [...publicCmsCollections].sort());
+  await assert.rejects(verifyProductionCms(receipt, siteUrl, probe("people", "partners")),
+    /people \(published feed differs from package\).*partners \(not available as JSON \(HTTP 404\)\)/);
+});
 
 test("production metadata reflects registration forms actually rendered in both languages", async (t) => {
   const fixture = await mkdtemp(path.join(os.tmpdir(), "ukr-production-content-"));
@@ -217,6 +248,43 @@ test("live backup inspection needs its summary and binds the SQL dump to the rec
   assert.equal((await inspectBackup(fresh, { now, requireSummary: true })).summaryVerified, true);
   await writeFile(path.join(fresh, "database-2026-09-26.sql.gz"), await gzipAsync(fullBackupSql.replaceAll("bigint", "varchar(50)")));
   await assert.rejects(inspectBackup(fresh, { now, requireSummary: true }), /summary mismatch: database(?:Bytes|Sha256)/);
+});
+
+test("live deploy requires a successful isolated restore bound to the exact backup", async (t) => {
+  const fixture = await mkdtemp(path.join(os.tmpdir(), "ukr-cutover-restore-"));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const backup = await createBackup(fixture, now - 60_000, true);
+  const options = { now, requireRestore: true };
+  await assert.rejects(inspectBackup(backup, options), /successful isolated restore/);
+  const summary = JSON.parse(await readFile(path.join(backup, "backup-summary.json"), "utf8"));
+  const receipt = {
+    verifiedAt: new Date(now).toISOString(),
+    sourceDatabase: summary.database,
+    sha256: summary.databaseSha256,
+    tablesRestored: summary.databaseTables,
+    tablesPassedCheck: summary.databaseTables,
+    nonemptyCoreTables: 5,
+    canonicalOptionsMatched: 2,
+    isolation: "private Windows named pipe, TCP and events disabled",
+    serverStopped: true,
+    applicationRun: false,
+    mailSent: false,
+  };
+  const receiptPath = path.join(backup, "database-restore-proof.json");
+  for (const change of [
+    { sha256: "0".repeat(64) },
+    { tablesPassedCheck: summary.databaseTables - 1 },
+    { serverStopped: false },
+    { verifiedAt: new Date(now - 3_600_000).toISOString() },
+    { isolation: "network enabled" },
+  ]) {
+    await writeFile(receiptPath, JSON.stringify({ ...receipt, ...change }));
+    await assert.rejects(inspectBackup(backup, options), /restore proof does not verify this backup/);
+  }
+  await writeFile(receiptPath, JSON.stringify(receipt));
+  assert.deepEqual((await inspectBackup(backup, options)).databaseRestore, {
+    verifiedAt: receipt.verifiedAt, tables: summary.databaseTables,
+  });
 });
 
 test("copying files with newer timestamps cannot make a recorded older backup fresh", async (t) => {

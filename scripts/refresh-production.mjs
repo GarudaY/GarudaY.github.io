@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyProductionCms } from "./cms-publication.mjs";
 import {
   planProductionArchive,
   checkRetiredPaths,
@@ -106,6 +107,7 @@ export async function refreshProduction(options) {
   if (options.mode === "--verify-published") {
     await verifyCutoverLive();
     await verifyRemoteSamples(options.next, direct);
+    await verifyProductionCms(target.publication, origin);
     await verifyRegistrations();
     const remaining = (await checkRetiredPaths(archive.retiredPaths)).filter(
       ({ missing }) => !missing,
@@ -136,7 +138,7 @@ export async function refreshProduction(options) {
   if (options.mode === "--apply") {
     if (!target.fresh)
       throw new Error("Production refresh package is older than 24 hours");
-    const backup = await inspectBackup(options.backup, { requireSummary: true });
+    const backup = await inspectBackup(options.backup, { requireRestore: true });
     if (!backup.fresh)
       throw new Error("Production backup is older than 24 hours");
     await run(python, [
@@ -149,6 +151,7 @@ export async function refreshProduction(options) {
     ]);
     await verifyCutoverLive();
     await verifyRemoteSamples(options.previous, direct);
+    await verifyProductionCms(target.publication, origin);
     await verifyRegistrations();
   }
   const args = [

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyProductionCms } from "./cms-publication.mjs";
 import { mergeHtaccess } from "./merge-production-htaccess.mjs";
 import { verifyProductionRegistrations } from "./production-content.mjs";
 import { verifyRemoteSamples } from "./stage-production.mjs";
@@ -271,7 +272,8 @@ export async function switchProduction(options) {
     await run(python, [...baseArguments, "--apply"], environment);
     try {
       const checks = await verifyCutoverWithRetries();
-      const content = report.checks.find((check) => check.check === "production-package")?.content;
+      const { content, publication } = report.checks.find((check) => check.check === "production-package");
+      await verifyProductionCms(publication, productionOrigin);
       await verifyProductionRegistrations(content, productionOrigin);
       const samples = await verifyRemoteSamples(options.packageDirectory);
       console.log(
