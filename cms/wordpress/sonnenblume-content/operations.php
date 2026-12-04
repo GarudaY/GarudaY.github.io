@@ -338,7 +338,7 @@ final class Sonnenblume_Operations {
     }
 
     public static function admin_action() {
-        if (!current_user_can(static::MANAGE)) wp_die('Forbidden', 403);
+        if (!current_user_can(static::MANAGE)) wp_die('Forbidden', '', ['response' => 403]);
         check_admin_referer('snb_operations_action');
         global $wpdb;
         $kind = sanitize_key($_POST['kind'] ?? '');
@@ -360,7 +360,7 @@ final class Sonnenblume_Operations {
     }
 
     public static function export() {
-        if (!current_user_can(static::MANAGE)) wp_die('Forbidden', 403);
+        if (!current_user_can(static::MANAGE)) wp_die('Forbidden', '', ['response' => 403]);
         check_admin_referer('snb_operations_export');
         global $wpdb;
         $kind = ($_GET['kind'] ?? '') === 'registrations' ? 'registrations' : 'contacts';

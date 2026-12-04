@@ -24,16 +24,22 @@ function session($id) {
     $token = WP_Session_Tokens::get_instance($id)->create($expires);
     $logged = wp_generate_auth_cookie($id, $expires, 'logged_in', $token);
     $_COOKIE[LOGGED_IN_COOKIE] = $logged;
-    return ['cookie' => LOGGED_IN_COOKIE . '=' . $logged . '; ' . AUTH_COOKIE . '=' . wp_generate_auth_cookie($id, $expires, 'auth', $token), 'nonce' => wp_create_nonce('wp_rest')];
+    return [
+        'cookie' => LOGGED_IN_COOKIE . '=' . $logged . '; ' . AUTH_COOKIE . '=' . wp_generate_auth_cookie($id, $expires, 'auth', $token),
+        'nonce' => wp_create_nonce('wp_rest'),
+        'operationsExportNonce' => wp_create_nonce('snb_operations_export'),
+        'operationsActionNonce' => wp_create_nonce('snb_operations_action'),
+    ];
 }
 
 try {
     $author = wp_insert_user(['user_login' => 'test-author-a', 'user_pass' => bin2hex(random_bytes(24)), 'role' => 'snb_author', 'display_name' => 'Test Author']);
     $other = wp_insert_user(['user_login' => 'test-author-b', 'user_pass' => bin2hex(random_bytes(24)), 'role' => 'snb_author']);
     $editor = wp_insert_user(['user_login' => 'test-editor', 'user_pass' => bin2hex(random_bytes(24)), 'role' => 'snb_editor']);
+    $contentEditor = wp_insert_user(['user_login' => 'test-content-editor', 'user_pass' => bin2hex(random_bytes(24)), 'role' => 'snb_content_editor']);
     $subscriber = wp_insert_user(['user_login' => 'test-subscriber', 'user_pass' => bin2hex(random_bytes(24)), 'role' => 'subscriber']);
-    check(!is_wp_error($author) && !is_wp_error($editor), 'native WordPress author/editor accounts created in isolated test DB');
-    foreach ([$author, $editor] as $user) {
+    check(is_int($author) && is_int($editor) && is_int($contentEditor), 'native WordPress author/editor accounts created in isolated test DB');
+    foreach ([$author, $editor, $contentEditor] as $user) {
         wp_set_current_user($user);
         check(!current_user_can('manage_options') && !current_user_can('edit_users') && !current_user_can('activate_plugins') && !current_user_can('unfiltered_html'), 'editorial roles cannot manage site, users, plugins or raw HTML');
     }
@@ -52,8 +58,13 @@ try {
     check($code === 200 && $review['workflow'] === 'review', 'author submits for review');
     $broken = $data; $broken['title']['de'] = '';
     check(api($editor, 'POST', 'updates/' . $id, ['action' => 'publish', 'revision' => 2, 'data' => $broken])[0] === 400, 'publication requires both languages');
-    [$code, $published] = api($editor, 'POST', 'updates/' . $id, ['action' => 'publish', 'revision' => 2, 'data' => $data]);
-    check($code === 200 && $published['hasLive'], 'editor publishes reviewed draft');
+    [$code, $published] = api($contentEditor, 'POST', 'updates/' . $id, ['action' => 'publish', 'revision' => 2, 'data' => $data]);
+    check($code === 200 && $published['hasLive'], 'content-only editor publishes a reviewed draft written by another user');
+    foreach (['updates', 'people', 'courses', 'events', 'volunteer', 'partners'] as $collection) {
+        check(api($contentEditor, 'GET', $collection)[0] === 200 &&
+            current_user_can('snb_publish_' . $collection) &&
+            current_user_can('snb_edit_others_' . $collection), "content-only editor can publish in $collection");
+    }
     $public = api(0, 'GET', 'updates/public')[1]['items'];
     check(count($public) === 1 && $public[0]['text'] === $data['text'], 'bilingual quotes, apostrophe, backslash and linebreaks survive storage');
     check(!isset($public[0]['history']) && !isset($public[0]['authorId']) && !isset($public[0]['data']), 'public API does not disclose drafts/history/user data');
@@ -355,10 +366,18 @@ try {
         && $contactReceipt['notificationStatus'] === 'failed', 'a mail failure leaves an actionable application in the queue');
     wp_set_current_user($editor);
     check(current_user_can('snb_manage_operations'), 'editor can manage applications without administrator access');
+    wp_set_current_user($contentEditor);
+    check(!current_user_can('snb_manage_operations'), 'content-only editor has no application permissions');
+    ob_start();
+    Sonnenblume_Operations::page();
+    $hiddenQueue = ob_get_clean();
+    check($hiddenQueue === '', 'operations renderer exposes no application data to content-only editor');
     $wpdb->query("DELETE FROM {$wpdb->prefix}snb_contacts");
     $wpdb->query("DELETE FROM {$wpdb->prefix}snb_registrations");
     check(api($editor, 'POST', 'events/' . $operationsDraft['id'], ['action' => 'archive', 'revision' => $operationsDraft['revision']])[0] === 200, 'operations test event is archived after verification');
-    echo wp_json_encode(['checks' => $checks, 'author' => session($author), 'other' => session($other), 'editor' => session($editor), 'subscriber' => session($subscriber), 'liveId' => $id, 'liveRevision' => 7, 'data' => $data]);
+    echo wp_json_encode(['checks' => $checks, 'author' => session($author), 'other' => session($other),
+        'editor' => session($editor), 'contentEditor' => session($contentEditor), 'subscriber' => session($subscriber),
+        'liveId' => $id, 'liveRevision' => 7, 'data' => $data]);
 } catch (Throwable $error) {
     echo wp_json_encode(['error' => $error->getMessage(), 'checks' => $checks]);
 }

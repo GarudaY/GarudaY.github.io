@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SONNENBLUME Content
  * Description: Structured bilingual news, people, courses, events, volunteer tasks and partners with review workflow and public APIs for the SONNENBLUME frontend.
- * Version: 0.7.4
+ * Version: 0.7.5
  * Requires at least: 6.5
  * Requires PHP: 8.2
  * License: GPL-2.0-or-later
@@ -11,7 +11,7 @@
 defined('ABSPATH') || exit;
 
 class Sonnenblume_Content {
-    const VERSION = '0.7.4';
+    const VERSION = '0.7.5';
     const TYPE = 'snb_update';
     const COLLECTION = 'updates';
     const LABEL = 'Новини спільноти';
@@ -30,11 +30,18 @@ class Sonnenblume_Content {
         $author['snb_edit_volunteer'] = true;
         $author['snb_edit_partners'] = true;
         $editor = $author + ['snb_edit_others_people' => true, 'snb_publish_people' => true] + ['snb_edit_others_updates' => true, 'snb_publish_updates' => true] + ['snb_edit_others_courses' => true, 'snb_publish_courses' => true] + ['snb_edit_others_events' => true, 'snb_publish_events' => true] + ['snb_edit_others_volunteer' => true, 'snb_publish_volunteer' => true] + ['snb_edit_others_partners' => true, 'snb_publish_partners' => true];
-        foreach (['snb_author' => ['Автор SONNENBLUME', $author], 'snb_editor' => ['Редактор SONNENBLUME', $editor]] as $name => $definition) {
+        $roles = [
+            'snb_author' => ['Автор SONNENBLUME', $author],
+            'snb_content_editor' => ['Контент-редактор SONNENBLUME (без заявок)', $editor],
+            'snb_editor' => ['Редактор SONNENBLUME', $editor],
+        ];
+        foreach ($roles as $name => $definition) {
             if (!get_role($name)) add_role($name, $definition[0], $definition[1]);
             $role = get_role($name);
             foreach ($definition[1] as $cap => $enabled) $role->add_cap($cap, $enabled);
         }
+        // Keep the content-only role distinct from the existing operational editor.
+        get_role('snb_content_editor')->remove_cap('snb_manage_operations');
         $admin = get_role('administrator');
         if ($admin) foreach ($editor as $cap => $enabled) $admin->add_cap($cap, $enabled);
         foreach (['snb_editor', 'administrator'] as $role_name) {

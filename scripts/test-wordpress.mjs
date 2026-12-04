@@ -119,6 +119,45 @@ try {
   console.log(
     "PASS: authenticated WordPress admin renders editor and its assets",
   );
+  const operationsAdmin = (query, identity, init = {}) =>
+    fetch(base + "/wp-admin/" + query, {
+      ...init,
+      headers: { Cookie: identity.cookie },
+      redirect: "manual",
+      signal: AbortSignal.timeout(45000),
+    });
+  const contentAdmin = await operationsAdmin("admin.php?page=sonnenblume-content", result.contentEditor);
+  assert.equal(contentAdmin.status, 200);
+  const contentAdminHtml = await contentAdmin.text();
+  assert.match(contentAdminHtml, /id="snb-app"/);
+  assert.doesNotMatch(contentAdminHtml, /page=sonnenblume-operations/);
+  for (const kind of ["contacts", "registrations"]) {
+    const exportQuery = "admin-post.php?" + new URLSearchParams({
+      action: "snb_operations_export", kind, _wpnonce: result.contentEditor.operationsExportNonce,
+    });
+    const denied = await operationsAdmin(exportQuery, result.contentEditor);
+    assert.equal(denied.status, 403);
+    assert.doesNotMatch(denied.headers.get("content-type") ?? "", /text\/csv/);
+  }
+  const queue = await operationsAdmin("admin.php?page=sonnenblume-operations", result.contentEditor);
+  assert.equal(queue.status, 403);
+  const change = await operationsAdmin("admin-post.php", result.contentEditor, {
+    method: "POST",
+    body: new URLSearchParams({
+      action: "snb_operations_action", kind: "contact", id: "0", status: "resolved",
+      _wpnonce: result.contentEditor.operationsActionNonce,
+    }),
+  });
+  assert.equal(change.status, 403);
+  const authorizedQueue = await operationsAdmin("admin.php?page=sonnenblume-operations", result.editor);
+  assert.equal(authorizedQueue.status, 200);
+  assert.match(await authorizedQueue.text(), /CSV звернень/);
+  const authorizedExport = await operationsAdmin("admin-post.php?" + new URLSearchParams({
+    action: "snb_operations_export", kind: "contacts", _wpnonce: result.editor.operationsExportNonce,
+  }), result.editor);
+  assert.equal(authorizedExport.status, 200);
+  assert.match(authorizedExport.headers.get("content-type") ?? "", /text\/csv/);
+  console.log("PASS: content-only editor blocked from the queue, both CSV exports and status changes even with valid nonces");
   const fixture = new PNG({ width: 96, height: 64 });
   fixture.data.fill(210);
   const upload = await fetch(`${base}/?rest_route=/wp/v2/media`, {
