@@ -17,6 +17,20 @@ try {
   assert.ok(mailChecks.checks.length >= 12);
   for (const check of mailChecks.checks) console.log(`PASS: ${check}`);
 
+  const transferHelper = await readFile(
+    new URL("../cms/wordpress/sonnenblume-transfer/transfer.php", import.meta.url), "utf8",
+  );
+  const transferChecks = await readFile(
+    new URL("../cms/wordpress/tests/transfer-recovery.php", import.meta.url), "utf8",
+  );
+  const recovery = await runtime.playground.run({
+    code: "<?php require '/wordpress/wp-load.php';\n" +
+      transferHelper.replace(/^<\?php/, "") + "\n" + transferChecks.replace(/^<\?php/, ""),
+  });
+  assert.equal(recovery.exitCode, 0, recovery.errors || recovery.text);
+  assert.deepEqual(JSON.parse(recovery.text), { checks: 6 });
+  console.log("PASS: initial transfer accepts the current recovery receipt and rejects stale or altered receipts");
+
   const code = await readFile(
     new URL("../cms/wordpress/tests/workflow.php", import.meta.url),
     "utf8",
