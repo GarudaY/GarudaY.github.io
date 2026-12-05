@@ -16,6 +16,7 @@ import {
 } from "./legacy-redirects.mjs";
 import { prepareProductionUpload } from "./prepare-production-upload.mjs";
 import { productionContentFile } from "./production-content.mjs";
+import { cutoverRootFiles, cutoverRootPath } from "./production-legacy-paths.mjs";
 import { verifyProductionPackage } from "./verify-production-cutover.mjs";
 
 async function createExportFixture(parent) {
@@ -46,6 +47,7 @@ async function createExportFixture(parent) {
     renderApacheLegacyRedirects(legacy.redirects),
   );
   await writeFile(path.join(source, ".nojekyll"), "");
+  await writeFile(path.join(source, "favicon.ico"), "site icon");
   await writeFile(path.join(source, "index.html"), "<h1>Preview redirect for static hosts only</h1>");
   await writeFile(path.join(source, "spenden", "index.html"), "<h1>Preview fallback for static hosts only</h1>");
   await writeFile(path.join(source, ".github", "workflow.yml"), "preview only");
@@ -71,7 +73,7 @@ test("production package separates webroot from server configuration", async () 
     );
     const sourceCommit = "a".repeat(40);
     const result = await prepareProductionUpload({ source, destination, sourceCommit });
-    assert.equal(result.files, 4);
+    assert.equal(result.files, 5);
     await access(path.join(source, "index.html"));
     await access(path.join(source, "spenden", "index.html"));
     await assert.rejects(access(path.join(destination, "webroot", "index.html")));
@@ -97,7 +99,13 @@ test("production package separates webroot from server configuration", async () 
         "utf8",
       ),
     );
-    assert.equal(manifest.webroot.files, 4);
+    assert.equal(manifest.webroot.files, 5);
+    for (const name of cutoverRootFiles) {
+      await assert.rejects(access(path.join(destination, "webroot", name)));
+      const stagedPath = cutoverRootPath(name);
+      assert.deepEqual(await readFile(path.join(destination, "webroot", stagedPath)), await readFile(path.join(source, name)));
+      assert.ok(manifest.webroot.entries.some((item) => item.path === stagedPath));
+    }
     assert.equal(manifest.sourceCommit, sourceCommit);
     assert.deepEqual(
       manifest.serverConfig.map((entry) => entry.path),

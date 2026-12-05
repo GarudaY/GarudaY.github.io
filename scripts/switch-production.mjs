@@ -280,7 +280,7 @@ export async function switchProduction(options) {
       const { content, publication } = report.checks.find((check) => check.check === "production-package");
       await verifyProductionCms(publication, productionOrigin);
       await verifyProductionRegistrations(content, productionOrigin);
-      const samples = await verifyRemoteSamples(options.packageDirectory);
+      const samples = await verifyRemoteSamples(options.packageDirectory, { switched: true });
       await assertProductionMailDnsUnchanged(mailDns);
       console.log(
         `Production switch verified: root ${checks.root}, ${legacyRedirects} legacy redirects, API ${checks.api}, admin ${checks.admin}; samples ${samples.length}.`,

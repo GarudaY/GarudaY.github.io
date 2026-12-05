@@ -7,7 +7,8 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { readLegacyRedirectConfiguration } from "./legacy-redirects.mjs";
 import { mergeHtaccess } from "./merge-production-htaccess.mjs";
-import { verifyLegacyHttpRedirects } from "./production-legacy-paths.mjs";
+import { cutoverRootFiles, verifyLegacyHttpRedirects } from "./production-legacy-paths.mjs";
+import { verifyRemoteSamples } from "./stage-production.mjs";
 import { verifyProductionPackage } from "./verify-production-cutover.mjs";
 
 // Only synthetic WordPress files are used. No hosting credentials or live backups
@@ -46,6 +47,8 @@ try {
   await writeFile(path.join(webroot, "wp-admin", "index.php"), "Synthetic administration");
   await mkdir(path.join(webroot, "wp-content"));
   await writeFile(path.join(webroot, "wp-content", "survives.css"), "/* Synthetic local file */");
+  const oldRobots = "# Synthetic existing robots.txt";
+  await writeFile(path.join(webroot, "robots.txt"), oldRobots, { flag: "wx" });
 
   const port = await new Promise((resolve, reject) => {
     const locator = createServer();
@@ -57,11 +60,12 @@ try {
   });
   const origin = "http://127.0.0.1:" + port;
   const config = path.join(scratch, "httpd.conf");
+  const errorLog = path.join(scratch, "error.log");
   await writeFile(config, `ServerRoot "${scratch}"
 Listen 127.0.0.1:${port}
 ServerName 127.0.0.1
 PidFile "${scratch}/httpd.pid"
-ErrorLog "/dev/stderr"
+ErrorLog "${errorLog}"
 LogLevel warn
 LoadModule mpm_event_module "${modules}/mod_mpm_event.so"
 LoadModule authz_core_module "${modules}/mod_authz_core.so"
@@ -98,7 +102,14 @@ DirectoryIndex index.html index.php
       assert.deepEqual(await get(source), { status: 200, location: null, body: old }, label + ": " + source);
     }
   }
+  async function checkOldMetadata() {
+    assert.equal((await get("/robots.txt")).body, oldRobots);
+    assert.equal((await get("/sitemap.xml")).body, old);
+    assert.equal((await get("/favicon.ico")).body, old);
+  }
   await checkOldPages("new files uploaded, old WordPress still serving");
+  await checkOldMetadata();
+  await verifyRemoteSamples(packageDirectory, { siteUrl: origin });
   await writeFile(accessFile, mergeHtaccess(legacyHtaccess, rules));
   assert.equal(await verifyLegacyHttpRedirects(origin), redirects.length);
   for (const { source, target } of redirects) {
@@ -119,10 +130,15 @@ DirectoryIndex index.html index.php
     assert.match(result.body, /<html\b/i);
     assert.notEqual(result.body, old);
   }
+  const switched = await verifyRemoteSamples(packageDirectory, { siteUrl: origin, switched: true });
+  assert.ok(cutoverRootFiles.every((name) => switched.includes("/" + name)));
   await writeFile(accessFile, legacyHtaccess);
   await checkOldPages("old WordPress after routing rollback");
-  console.log("Apache verified " + redirects.length + " URLs before cutover, after HTTP 301 redirects, and after rollback; both locales and WordPress routes survived.");
+  await checkOldMetadata();
+  console.log("Apache verified " + redirects.length + " URLs before cutover, after HTTP 301 redirects, and after rollback; both locales, root metadata and WordPress routes survived.");
 } catch (error) {
+  const errorDetails = await readFile(path.join(scratch, "error.log"), "utf8").catch(() => "");
+  if (errorDetails) console.error(errorDetails.slice(-6000));
   if (stderr) console.error(stderr);
   throw error;
 } finally {

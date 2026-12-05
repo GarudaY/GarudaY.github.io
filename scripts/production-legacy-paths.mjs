@@ -1,4 +1,17 @@
-import { validateLegacyRedirectConfiguration } from "./legacy-redirects.mjs";
+import { renderApacheLegacyRedirects, validateLegacyRedirectConfiguration } from "./legacy-redirects.mjs";
+
+export const cutoverRootFiles = ["robots.txt", "sitemap.xml", "favicon.ico"];
+export const cutoverRootDirectory = "snb-cutover-root";
+export const cutoverRootPath = (name) => `${cutoverRootDirectory}/${name}`;
+
+export function renderProductionApacheRules(redirects) {
+  const internalRules = cutoverRootFiles.map((name) =>
+    `RewriteRule ^${name.replaceAll(".", "\\.")}$ /${cutoverRootPath(name)} [END]`,
+  );
+  return renderApacheLegacyRedirects(redirects).replace(
+    "\n</IfModule>", `\n# Keep the old public metadata in place until this block is enabled.\n${internalRules.join("\n")}\n</IfModule>`,
+  );
+}
 
 export async function productionLegacyPaths() {
   const { redirects } = await validateLegacyRedirectConfiguration();
@@ -10,9 +23,10 @@ export async function productionLegacyPaths() {
   const legacyDirectories = directories.filter(Boolean);
   return {
     fallbacks,
+    redirects,
     assertSafe(relative) {
       const name = relative.toLowerCase();
-      if (name === "index.html" ||
+      if (name === "index.html" || cutoverRootFiles.includes(name) ||
           legacyDirectories.some((legacy) => name === legacy || name.startsWith(legacy + "/"))) {
         throw new Error("Production upload could shadow an active WordPress address: " + relative);
       }

@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cmsPublicationFile } from "./cms-publication.mjs";
 import { assertProductionMailDnsUnchanged } from "./production-mail-dns.mjs";
+import { cutoverRootFiles, cutoverRootPath } from "./production-legacy-paths.mjs";
 import {
   assertLegacyHomepageStillActive,
   findLatestBackup,
@@ -17,8 +18,7 @@ const productionOrigin = `https://${productionDomain}`;
 const remoteSamplePaths = [
   "de/index.html",
   "uk/index.html",
-  "robots.txt",
-  "sitemap.xml",
+  ...cutoverRootFiles.map(cutoverRootPath),
   "images/donation/bank-transfer-epc-qr.png",
 ];
 
@@ -71,7 +71,7 @@ export function parseStageArguments(args) {
 
 export async function verifyRemoteSamples(
   packageDirectory,
-  { fetchImpl = fetch, siteUrl = productionOrigin, redirect = "follow" } = {},
+  { fetchImpl = fetch, siteUrl = productionOrigin, redirect = "follow", switched = false } = {},
 ) {
   const manifest = JSON.parse(
     await readFile(
@@ -95,7 +95,9 @@ export async function verifyRemoteSamples(
         ? "/de/"
         : relative === "uk/index.html"
           ? "/uk/"
-          : `/${relative}`;
+          : switched && cutoverRootFiles.some((name) => cutoverRootPath(name) === relative)
+            ? `/${path.posix.basename(relative)}`
+            : `/${relative}`;
     const response = await fetchImpl(new URL(pathname, siteUrl), {
       cache: "no-store",
       redirect,

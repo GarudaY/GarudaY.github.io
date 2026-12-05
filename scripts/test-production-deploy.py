@@ -86,6 +86,10 @@ class ProductionDeployValidationTests(unittest.TestCase):
         self.manifest["webroot"]["entries"][0]["path"] = "spenden/index.html"
         with self.assertRaisesRegex(ValueError, "could shadow an active WordPress address"):
             self.validate()
+        for name in ("robots.txt", "sitemap.xml", "favicon.ico"):
+            self.manifest["webroot"]["entries"][0]["path"] = name
+            with self.assertRaisesRegex(ValueError, "Protected WordPress path"):
+                self.validate()
 
     def test_rejects_wrong_origin_stale_package_and_unsafe_remote_root(self):
         self.manifest["siteUrl"] = "https://staging.sonnenblume-mg.com"

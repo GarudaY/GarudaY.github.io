@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { cutoverRootFiles, cutoverRootPath } from "./production-legacy-paths.mjs";
 import {
   assertInitialProductionStage,
   parseStageArguments,
@@ -49,8 +50,7 @@ test("production staging verifies critical remote files byte-for-byte", async ()
   const samples = new Map([
     ["de/index.html", Buffer.from("de")],
     ["uk/index.html", Buffer.from("uk")],
-    ["robots.txt", Buffer.from("robots")],
-    ["sitemap.xml", Buffer.from("sitemap")],
+    ...cutoverRootFiles.map((name) => [cutoverRootPath(name), Buffer.from(name)]),
     ["images/donation/bank-transfer-epc-qr.png", Buffer.from("qr")],
     ["cms-publication.json", Buffer.from("publication receipt")],
   ]);
@@ -79,18 +79,28 @@ test("production staging verifies critical remote files byte-for-byte", async ()
       return new Response(samples.get(relative), { status: 200 });
     };
     const verified = await verifyRemoteSamples(fixture, { fetchImpl });
-    assert.equal(verified.length, 6);
+    assert.equal(verified.length, 7);
     assert.equal(verified.at(-1), "/cms-publication.json");
+    assert.ok(cutoverRootFiles.every((name) => verified.includes("/" + cutoverRootPath(name))));
+    const fetchSwitched = async (url) => {
+      const request = new URL(url);
+      const name = request.pathname.slice(1);
+      if (cutoverRootFiles.includes(name)) request.pathname = "/" + cutoverRootPath(name);
+      return fetchImpl(request);
+    };
+    const switched = await verifyRemoteSamples(fixture, { fetchImpl: fetchSwitched, switched: true });
+    assert.ok(cutoverRootFiles.every((name) => switched.includes("/" + name)));
+    await assert.rejects(verifyRemoteSamples(fixture, { fetchImpl, switched: true }), /checksum mismatch: \/robots\.txt/);
 
     const savedReceipt = samples.get("cms-publication.json");
     samples.set("cms-publication.json", Buffer.from("old receipt"));
     await assert.rejects(verifyRemoteSamples(fixture, { fetchImpl }), /checksum mismatch: \/cms-publication\.json/);
     samples.set("cms-publication.json", savedReceipt);
 
-    samples.set("robots.txt", Buffer.from("tampered"));
+    samples.set(cutoverRootPath("robots.txt"), Buffer.from("tampered"));
     await assert.rejects(
       verifyRemoteSamples(fixture, { fetchImpl }),
-      /checksum mismatch: \/robots\.txt/,
+      /checksum mismatch: \/snb-cutover-root\/robots\.txt/,
     );
   } finally {
     await rm(fixture, { recursive: true, force: true });
