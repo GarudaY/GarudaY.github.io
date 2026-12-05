@@ -1,6 +1,7 @@
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const configurationPath = path.join(root, "scripts", "legacy-redirects.json");
@@ -165,43 +166,86 @@ export async function verifyLegacyRedirectTargets(outputDirectory) {
   return configuration.redirects.length;
 }
 
-async function fetchLiveSitemapPaths(source) {
-  const rootResponse = await fetch(source);
-  if (!rootResponse.ok)
-    throw new Error(`Sitemap request failed: ${rootResponse.status}`);
-  const rootXml = await rootResponse.text();
-  const children = [...rootXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
-    (match) => match[1],
-  );
-  const urls = [];
-  for (const child of children) {
-    const response = await fetch(child);
-    if (!response.ok)
-      throw new Error(`Sitemap request failed: ${response.status} ${child}`);
-    urls.push(
-      ...[...(await response.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(
-        (match) => match[1],
-      ),
-    );
+const sitemapParser = new XMLParser({ parseTagValue: false, processEntities: false, maxNestedTags: 12 });
+const maxSitemapBytes = 2 * 1024 * 1024;
+
+function parseSitemapUrl(value, origin) {
+  const url = typeof value === "string" && URL.canParse(value) ? new URL(value) : null;
+  if (!url || url.origin !== origin || url.username || url.password || url.search || url.hash) {
+    throw new Error("Legacy sitemap contains an invalid or off-site URL.");
   }
-  return [...new Set(urls.map((url) => new URL(url).pathname))].sort();
+  return url;
 }
 
-export async function verifyLiveLegacySitemap() {
-  const configuration = await validateLegacyRedirectConfiguration();
-  const live = await fetchLiveSitemapPaths(configuration.source);
-  const captured = [...configuration.sitemapPaths].sort();
-  if (JSON.stringify(live) !== JSON.stringify(captured)) {
-    const capturedSet = new Set(captured);
-    const liveSet = new Set(live);
-    const added = live.filter((item) => !capturedSet.has(item));
-    const removed = captured.filter((item) => !liveSet.has(item));
-    throw new Error(
-      `Live legacy sitemap changed. Added: ${added.join(", ") || "none"}; ` +
-        `removed: ${removed.join(", ") || "none"}.`,
-    );
+async function readSitemapLocations(url, rootTag, entryTag, fetchImpl) {
+  const response = await fetchImpl(url, {
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8_000),
+  });
+  if (response.status !== 200 || !response.body) {
+    await response.body?.cancel();
+    throw new Error(`Sitemap request failed: ${url.pathname} (HTTP ${response.status}).`);
   }
-  return live.length;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
+  let xml = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxSitemapBytes) throw new Error(`Sitemap exceeds size limit: ${url.pathname}.`);
+      xml += decoder.decode(value, { stream: true });
+    }
+    xml += decoder.decode();
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml) || XMLValidator.validate(xml) !== true) {
+    throw new Error(`Invalid sitemap XML: ${url.pathname}.`);
+  }
+  const entries = sitemapParser.parse(xml)?.[rootTag]?.[entryTag];
+  const locations = (Array.isArray(entries) ? entries : [entries]).map((entry) => entry?.loc);
+  if (locations.some((location) => typeof location !== "string" || !location)) {
+    throw new Error(`Sitemap has no usable ${entryTag} locations: ${url.pathname}.`);
+  }
+  return locations;
+}
+
+function legacyPathKey(pathname) {
+  return pathname.replace(/%[\da-f]{2}/gi, (escape) => escape.toUpperCase()).replace(/\/$/, "") || "/";
+}
+
+export async function verifyLiveLegacySitemap({ fetchImpl = fetch, siteUrl } = {}) {
+  const configuration = await validateLegacyRedirectConfiguration();
+  const origin = new URL(siteUrl ?? configuration.source).origin;
+  const source = parseSitemapUrl(configuration.source, origin);
+  const childLocations = await readSitemapLocations(source, "sitemapindex", "sitemap", fetchImpl);
+  const children = [...new Set(childLocations)].map((location) => {
+    const url = parseSitemapUrl(location, origin);
+    if (!/^\/wp-sitemap-[\w-]+\.xml$/.test(url.pathname)) {
+      throw new Error("Legacy sitemap index contains an unexpected child path.");
+    }
+    return url;
+  });
+  if (children.length > 32) throw new Error("Legacy sitemap index exceeds the child document limit.");
+
+  const live = new Map();
+  for (let offset = 0; offset < children.length; offset += 4) {
+    const pageGroups = await Promise.all(children.slice(offset, offset + 4).map((child) =>
+      readSitemapLocations(child, "urlset", "url", fetchImpl),
+    ));
+    for (const page of pageGroups.flat()) {
+      const { pathname } = parseSitemapUrl(page, origin);
+      live.set(legacyPathKey(pathname), pathname);
+    }
+  }
+  const captured = new Set(configuration.sitemapPaths.map(legacyPathKey));
+  const added = [...live].filter(([key]) => !captured.has(key)).map(([, pathname]) => pathname);
+  if (added.length) {
+    throw new Error(`Legacy sitemap has ${added.length} URL(s) without a redirect: ${added.slice(0, 8).join(", ")}.`);
+  }
+  return live.size;
 }
 
 async function main() {
@@ -218,7 +262,7 @@ async function main() {
   }
   if (args.includes("--fetch-live")) {
     const count = await verifyLiveLegacySitemap();
-    message += `; live sitemap still contains ${count} paths`;
+    message += `; all ${count} live sitemap paths are covered`;
   }
   if (apacheFlag >= 0) {
     const destination = path.resolve(args[apacheFlag + 1]);

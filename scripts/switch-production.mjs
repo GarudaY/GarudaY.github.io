@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyProductionCms } from "./cms-publication.mjs";
+import { verifyLiveLegacySitemap } from "./legacy-redirects.mjs";
 import { assertProductionMailDnsUnchanged } from "./production-mail-dns.mjs";
 import { verifyLegacyHttpRedirects } from "./production-legacy-paths.mjs";
 import { mergeHtaccess } from "./merge-production-htaccess.mjs";
@@ -273,6 +274,7 @@ export async function switchProduction(options) {
     };
     const mailDns = report.checks.find(({ check }) => check === "fresh-backup")?.mailDns;
     await assertProductionMailDnsUnchanged(mailDns);
+    await verifyLiveLegacySitemap({ siteUrl: productionOrigin });
     await run(python, [...baseArguments, "--apply"], environment);
     try {
       const checks = await verifyCutoverWithRetries();

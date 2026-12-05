@@ -6,7 +6,8 @@ import { promisify } from "node:util";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 import { buildBackupSummary } from "./backup-production.mjs";
-import { productionLegacyPaths } from "./production-legacy-paths.mjs";
+import { verifyLiveLegacySitemap } from "./legacy-redirects.mjs";
+import { productionLegacyPaths, renderProductionApacheRules } from "./production-legacy-paths.mjs";
 import {
   productionMailDnsFile,
   productionMailDomain,
@@ -374,6 +375,10 @@ export async function inspectInitialUploadRollback({
   if (rollback.length !== rollbackEntry.size || rollbackSha256 !== rollbackEntry.sha256) {
     throw new Error("The backed-up .htaccess checksum does not match the manifest");
   }
+  const { redirects } = await productionLegacyPaths();
+  if (rules !== renderProductionApacheRules(redirects)) {
+    throw new Error("Packaged Apache rules do not match the current legacy redirect map. Rebuild the production package.");
+  }
   mergeHtaccess(rollback.toString("utf8"), rules);
 
   const directories = new Set();
@@ -533,6 +538,14 @@ export async function inspectLiveProduction(siteUrl = DEFAULT_SITE_URL, { mailDn
         `Production root failed: ${errorMessage(error)}`,
       ),
     );
+  }
+  if (checks.some(({ check, oldWordPress, level }) => check === "live-root" && oldWordPress && level === "pass")) {
+    try {
+      const paths = await verifyLiveLegacySitemap({ siteUrl: base.origin });
+      checks.push(result("pass", "live-legacy-sitemap", `All ${paths} currently indexed WordPress addresses have a migration rule.`, { paths }));
+    } catch (error) {
+      checks.push(result("block", "live-legacy-sitemap", errorMessage(error)));
+    }
   }
   checks.push(
     await inspectRedirect(

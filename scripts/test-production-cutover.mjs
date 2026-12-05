@@ -18,6 +18,7 @@ import {
   verifyMailDnsContinuity,
 } from "./production-mail-dns.mjs";
 import { describeProductionContent, verifyProductionRegistrations } from "./production-content.mjs";
+import { productionLegacyPaths, renderProductionApacheRules } from "./production-legacy-paths.mjs";
 import {
   assertLegacyHomepageStillActive,
   inspectBackup,
@@ -444,7 +445,7 @@ test("initial upload rehearses .htaccess and blocks conflicting file and directo
   await mkdir(localRoot, { recursive: true });
   await mkdir(server, { recursive: true });
   const existing = "# BEGIN WordPress\nRewriteEngine On\n# END WordPress\n";
-  const generated = "# BEGIN SONNENBLUME legacy redirects\nRewriteEngine On\n# END SONNENBLUME legacy redirects\n";
+  const generated = renderProductionApacheRules((await productionLegacyPaths()).redirects);
   await writeFile(path.join(localRoot, ".htaccess"), existing);
   await writeFile(path.join(server, "legacy-redirects.htaccess"), generated);
   const sha = (value) => createHash("sha256").update(value).digest("hex");
@@ -462,6 +463,9 @@ test("initial upload rehearses .htaccess and blocks conflicting file and directo
   });
   const conflicts = ["uk/index.html", "documents", "index.html"].map((name) => ({ ...novel, path: name }));
   await assert.rejects(inspectInitialUploadRollback({ ...options, entries: conflicts }), /3 existing WordPress path.*uk\/index\.html, documents, index\.html/);
+  await writeFile(path.join(server, "legacy-redirects.htaccess"), generated.replace(/^RewriteRule \^spenden.*\n/m, ""));
+  await assert.rejects(inspectInitialUploadRollback({ ...options, entries: [novel] }), /rules do not match the current legacy redirect map/);
+  await writeFile(path.join(server, "legacy-redirects.htaccess"), generated);
   await writeFile(path.join(localRoot, ".htaccess"), existing.replace("On", "No"));
   await assert.rejects(inspectInitialUploadRollback({ ...options, entries: [novel] }), /\.htaccess checksum does not match/);
 });

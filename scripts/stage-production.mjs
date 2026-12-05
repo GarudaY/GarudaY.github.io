@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cmsPublicationFile } from "./cms-publication.mjs";
+import { verifyLiveLegacySitemap } from "./legacy-redirects.mjs";
 import { assertProductionMailDnsUnchanged } from "./production-mail-dns.mjs";
 import { cutoverRootFiles, cutoverRootPath } from "./production-legacy-paths.mjs";
 import {
@@ -183,6 +184,7 @@ export async function stageProduction(options) {
       }
     }
     await assertProductionMailDnsUnchanged(mailDns);
+    await verifyLiveLegacySitemap({ siteUrl: productionOrigin });
   }
   await run(
     python,
