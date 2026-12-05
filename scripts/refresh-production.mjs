@@ -21,7 +21,7 @@ import {
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const domain = "sonnenblume-mg.com";
 const origin = `https://${domain}`;
-const direct = { redirect: "error" };
+const direct = { redirect: "error", switched: true };
 const python =
   process.env.PYTHON?.trim() ||
   (process.platform === "win32" ? "python" : "python3");

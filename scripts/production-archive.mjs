@@ -139,7 +139,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         throw new Error(
           "Live audit requires two verified editorial production packages.",
         );
-      await verifyRemoteSamples(next);
+      await verifyRemoteSamples(next, { switched: true });
       report.live = await checkRetiredPaths(report.retiredPaths);
     }
     if (output)
