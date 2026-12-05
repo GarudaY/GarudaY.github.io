@@ -322,7 +322,7 @@ try {
     $registration = [
         'locale' => 'de', 'eventSlug' => 'operations-event', 'name' => 'Test Person',
         'email' => 'confirmed@example.invalid', 'participants' => 2, 'group' => 'adults',
-        'note' => 'Automated isolated test', 'consent' => true, 'company' => '',
+        'note' => '＝2+2; "Beispiel"', 'consent' => true, 'company' => '',
     ];
     [$code, $confirmed] = api(0, 'POST', 'registrations', $registration);
     check($code === 201 && $confirmed['status'] === 'confirmed' && $confirmed['remainingSeats'] === 0, 'registration reserves available seats atomically');
@@ -349,7 +349,7 @@ try {
     check(api(0, 'POST', 'registrations', $elapsedRegistration)[0] === 404, 'registration cannot reopen a started event even if the editorial status is still upcoming');
     $contact = [
         'locale' => 'uk', 'name' => 'Тестова людина', 'email' => 'contact@example.invalid',
-        'topic' => 'volunteering', 'message' => 'Хочу допомогти на подіях.',
+        'topic' => 'volunteering', 'message' => "=2+2; \"Київ\"\nДругий рядок.",
         'context' => 'volunteering-events', 'consent' => true, 'company' => '',
     ];
     add_filter('pre_wp_mail', '__return_false', PHP_INT_MAX);
@@ -364,6 +364,7 @@ try {
     check($storedContact['notification_target'] === 'vorstand@sonnenblume-mg.com' && $storedContact['context'] === 'volunteering-events', 'contact routing and selected volunteer context are stored safely');
     check($storedContact['status'] === 'new' && $storedContact['notification_status'] === 'failed'
         && $contactReceipt['notificationStatus'] === 'failed', 'a mail failure leaves an actionable application in the queue');
+    check($storedContact['message'] === $contact['message'], 'CSV protection does not change the stored contact text');
     wp_set_current_user($editor);
     check(current_user_can('snb_manage_operations'), 'editor can manage applications without administrator access');
     wp_set_current_user($contentEditor);
@@ -372,8 +373,7 @@ try {
     Sonnenblume_Operations::page();
     $hiddenQueue = ob_get_clean();
     check($hiddenQueue === '', 'operations renderer exposes no application data to content-only editor');
-    $wpdb->query("DELETE FROM {$wpdb->prefix}snb_contacts");
-    $wpdb->query("DELETE FROM {$wpdb->prefix}snb_registrations");
+    // Keep disposable rows until the real HTTP CSV export has been verified.
     check(api($editor, 'POST', 'events/' . $operationsDraft['id'], ['action' => 'archive', 'revision' => $operationsDraft['revision']])[0] === 200, 'operations test event is archived after verification');
     echo wp_json_encode(['checks' => $checks, 'author' => session($author), 'other' => session($other),
         'editor' => session($editor), 'contentEditor' => session($contentEditor), 'subscriber' => session($subscriber),

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SONNENBLUME Content
  * Description: Structured bilingual news, people, courses, events, volunteer tasks and partners with review workflow and public APIs for the SONNENBLUME frontend.
- * Version: 0.7.5
+ * Version: 0.7.6
  * Requires at least: 6.5
  * Requires PHP: 8.2
  * License: GPL-2.0-or-later
@@ -11,7 +11,7 @@
 defined('ABSPATH') || exit;
 
 class Sonnenblume_Content {
-    const VERSION = '0.7.5';
+    const VERSION = '0.7.6';
     const TYPE = 'snb_update';
     const COLLECTION = 'updates';
     const LABEL = 'Новини спільноти';

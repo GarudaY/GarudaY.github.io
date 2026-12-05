@@ -359,6 +359,16 @@ final class Sonnenblume_Operations {
         exit;
     }
 
+    private static function csv_cell($value) {
+        $text = (string) $value;
+        // Keep the original application unchanged and mark formula-like exports as text.
+        if (is_string($value) && (preg_match('/^[\p{Z}\p{Cc}\p{Cf}]*[=+\-@＝＋－＠]/u', $text)
+            || preg_match('/^[\p{Cc}\p{Cf}]/u', $text))) {
+            return '[text] ' . $text;
+        }
+        return $text;
+    }
+
     public static function export() {
         if (!current_user_can(static::MANAGE)) wp_die('Forbidden', '', ['response' => 403]);
         check_admin_referer('snb_operations_export');
@@ -373,8 +383,10 @@ final class Sonnenblume_Operations {
         fwrite($out, "\xEF\xBB\xBF");
         if ($rows) {
             $columns = array_values(array_filter(array_keys($rows[0]), fn($column) => $column !== 'token_hash'));
-            fputcsv($out, $columns, ';');
-            foreach ($rows as $row) fputcsv($out, array_map(fn($column) => $row[$column], $columns), ';');
+            fputcsv($out, $columns, ';', '"', '', "\r\n");
+            foreach ($rows as $row) {
+                fputcsv($out, array_map(fn($column) => static::csv_cell($row[$column]), $columns), ';', '"', '', "\r\n");
+            }
         }
         fclose($out);
         exit;

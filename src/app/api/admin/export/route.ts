@@ -1,14 +1,9 @@
 import { getAdminOperations } from "@/server/operations-service";
 import { guardAdminRequest } from "@/server/admin-auth";
+import { encodeOperationsCsvCell } from "@/server/operations-csv";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function csvCell(value: unknown) {
-  let text = value == null ? "" : String(value);
-  if (/^[=+\-@]/.test(text)) text = `'${text}`;
-  return `"${text.replaceAll('"', '""')}"`;
-}
 
 export async function GET(request: Request) {
   const guard = await guardAdminRequest(request);
@@ -72,7 +67,7 @@ export async function GET(request: Request) {
     return Response.json({ code: "invalid_export" }, { status: 400 });
   }
 
-  const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
+  const csv = `\uFEFF${rows.map((row) => row.map(encodeOperationsCsvCell).join(",")).join("\r\n")}`;
   return new Response(csv, {
     headers: {
       "Cache-Control": "no-store",

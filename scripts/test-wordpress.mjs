@@ -152,11 +152,20 @@ try {
   const authorizedQueue = await operationsAdmin("admin.php?page=sonnenblume-operations", result.editor);
   assert.equal(authorizedQueue.status, 200);
   assert.match(await authorizedQueue.text(), /CSV звернень/);
-  const authorizedExport = await operationsAdmin("admin-post.php?" + new URLSearchParams({
-    action: "snb_operations_export", kind: "contacts", _wpnonce: result.editor.operationsExportNonce,
-  }), result.editor);
-  assert.equal(authorizedExport.status, 200);
-  assert.match(authorizedExport.headers.get("content-type") ?? "", /text\/csv/);
+  for (const [kind, expected] of [
+    ["contacts", '"[text] =2+2; ""Київ""\nДругий рядок."'],
+    ["registrations", '"[text] ＝2+2; ""Beispiel"""'],
+  ]) {
+    const authorizedExport = await operationsAdmin("admin-post.php?" + new URLSearchParams({
+      action: "snb_operations_export", kind, _wpnonce: result.editor.operationsExportNonce,
+    }), result.editor);
+    assert.equal(authorizedExport.status, 200);
+    assert.match(authorizedExport.headers.get("content-type") ?? "", /text\/csv/);
+    const csv = await authorizedExport.text();
+    assert.ok(csv.includes(expected), "CSV export must retain literal characters with the visible text prefix");
+    assert.doesNotMatch(csv.split("\r\n")[0], /token_hash/);
+  }
+  console.log("PASS: both application CSVs preserve quoted text and neutralize formula-like values");
   console.log("PASS: content-only editor blocked from the queue, both CSV exports and status changes even with valid nonces");
   const fixture = new PNG({ width: 96, height: 64 });
   fixture.data.fill(210);
