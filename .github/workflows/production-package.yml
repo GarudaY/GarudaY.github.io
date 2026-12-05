@@ -15,6 +15,7 @@ on:
       - "scripts/cms-publication.mjs"
       - "scripts/snapshot-cms-media.mjs"
       - "scripts/production-content.mjs"
+      - "scripts/production-mail-dns.mjs"
       - "scripts/verify-editorial-release-2026-11.mjs"
       - "scripts/prepare-github-pages.mjs"
       - "scripts/prepare-production-upload.mjs"

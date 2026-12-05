@@ -13,6 +13,12 @@ import { spawn } from "node:child_process";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import {
+  productionMailDnsFile,
+  readProductionMailDns,
+  validateProductionMailDns,
+  verifyMailDnsContinuity,
+} from "./production-mail-dns.mjs";
 
 const gunzipAsync = promisify(gunzip);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -98,10 +104,14 @@ function run(command, args, options = {}) {
 export async function buildBackupSummary(destination, databasePath) {
   const manifestPath = path.join(destination, "wordpress-files-manifest.json");
   const rootConfigPath = path.join(destination, "wp-config.php");
-  const [manifestContent, databaseContent, rootConfig] = await Promise.all([
+  const [manifestContent, databaseContent, rootConfig, mailDns] = await Promise.all([
     readFile(manifestPath),
     readFile(databasePath),
     readFile(rootConfigPath),
+    readFile(path.join(destination, productionMailDnsFile)).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    }),
   ]);
   const manifest = JSON.parse(manifestContent.toString("utf8"));
   if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
@@ -132,6 +142,7 @@ export async function buildBackupSummary(destination, databasePath) {
   if (totalBytes !== manifest.total_bytes) {
     throw new Error("Backup manifest total does not match its entries");
   }
+  if (mailDns !== null) validateProductionMailDns(JSON.parse(mailDns.toString("utf8")));
   return {
     schema: 1,
     completedAt: new Date().toISOString(),
@@ -145,6 +156,7 @@ export async function buildBackupSummary(destination, databasePath) {
     databaseTables: tables.length,
     wpConfigSource: configEntry.path,
     wpConfigSha256: rootConfigSha256,
+    ...(mailDns === null ? {} : { mailDnsSha256: sha256(mailDns) }),
   };
 }
 
@@ -162,6 +174,7 @@ function renderVerification(summary) {
     `- Database SHA-256: \`${summary.databaseSha256}\``,
     `- wp-config.php source: \`${summary.wpConfigSource}\``,
     `- wp-config.php SHA-256: \`${summary.wpConfigSha256}\``,
+    ...(summary.mailDnsSha256 ? ["- Authoritative mail DNS baseline: " + summary.mailDnsSha256] : []),
     "",
     "Every WordPress file was re-read and verified against the manifest after download.",
     "The gzip database export contains the WordPress options table and passed its table-count sanity check.",
@@ -257,6 +270,14 @@ export async function backupProduction({
     { env: environment },
   );
 
+  const capturedMail = await readProductionMailDns();
+  const mailPath = path.join(destination, productionMailDnsFile);
+  try {
+    await writeFile(mailPath, JSON.stringify(capturedMail, null, 2) + "\n", { flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST" || !resume) throw error;
+    verifyMailDnsContinuity(JSON.parse(await readFile(mailPath, "utf8")), capturedMail);
+  }
   const summary = await buildBackupSummary(destination, databasePath);
   await writeFile(
     path.join(destination, "backup-summary.json"),

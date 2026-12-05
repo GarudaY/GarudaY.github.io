@@ -12,6 +12,11 @@ import {
   publicCmsCollections,
   verifyProductionCms,
 } from "./cms-publication.mjs";
+import {
+  productionMailDnsFile,
+  readProductionMailDns,
+  verifyMailDnsContinuity,
+} from "./production-mail-dns.mjs";
 import { describeProductionContent, verifyProductionRegistrations } from "./production-content.mjs";
 import {
   inspectBackup,
@@ -27,6 +32,55 @@ const now = Date.parse("2026-09-26T12:00:00.000Z");
 const registration = { slug: "workshop", capacity: 8, startsAt: "2027-01-25T16:00:00+01:00" };
 const editorial = { schema: 1, source: "editorial", registrations: [registration] };
 const siteUrl = "https://sonnenblume-mg.com";
+const mailBaseline = {
+  schema: 1,
+  domain: "sonnenblume-mg.com",
+  capturedAt: new Date(now - 60_000).toISOString(),
+  authorities: ["ns-a.example.test", "ns-b.example.test"],
+  mx: [{ exchange: "mx.example.test", priority: 10 }],
+  spf: "v=spf1 -all",
+  dmarc: "v=DMARC1; p=reject",
+};
+
+test("mail baseline comes from all authorities and tolerates DNS ordering and TXT fragmentation", async () => {
+  const suffix = "_dmarc." + mailBaseline.domain;
+  const asked = [];
+  const fixture = (different = false) => ({
+    now: new Date(mailBaseline.capturedAt),
+    findAuthorities: async (name) => {
+      assert.equal(name, mailBaseline.domain);
+      return ["NS-B.example.test.", "ns-a.example.test"];
+    },
+    findAddresses: async (name) => [name.startsWith("ns-a") ? "192.0.2.1" : "192.0.2.2"],
+    createResolver: (ip) => ({
+      resolveMx: async (name) => {
+        asked.push(ip);
+        assert.equal(name, mailBaseline.domain);
+        return [{ exchange: "MX.EXAMPLE.TEST.", priority: 10 }];
+      },
+      resolveTxt: async (name) => name === suffix
+        ? [[different && ip.endsWith(".2") ? "v=DMARC1; p=none" : "v=DMARC1; p=reject"]]
+        : ip.endsWith(".1") ? [["v=spf1 ", "-all"], ["unrelated=txt"]] : [["v=spf1 -all"]],
+    }),
+  });
+  assert.deepEqual(await readProductionMailDns(fixture()), mailBaseline);
+  assert.deepEqual(asked.sort(), ["192.0.2.1", "192.0.2.2"]);
+  await assert.rejects(readProductionMailDns(fixture(true)), /authoritative production DNS servers disagree/i);
+});
+
+test("cutover guard rejects changes in any mail DNS field without relying on record counts", () => {
+  verifyMailDnsContinuity(mailBaseline, { ...mailBaseline, capturedAt: new Date(now).toISOString() });
+  for (const [field, value] of [
+    ["authorities", ["ns-a.example.test", "ns-c.example.test"]],
+    ["mx", [{ exchange: "new-mx.example.test", priority: 10 }]],
+    ["mx", [{ exchange: "mx.example.test", priority: 20 }]],
+    ["spf", "v=spf1 ~all"],
+    ["dmarc", "v=DMARC1; p=none"],
+  ]) {
+    assert.throws(verifyMailDnsContinuity.bind(null, mailBaseline, { ...mailBaseline, [field]: value }),
+      new RegExp("differs from the backup: " + field));
+  }
+});
 
 test("live editorial check requires all six snapshotted feeds even without event registrations", async () => {
   const bodies = new Map(publicCmsCollections.map((name) =>
@@ -248,6 +302,24 @@ test("live backup inspection needs its summary and binds the SQL dump to the rec
   assert.equal((await inspectBackup(fresh, { now, requireSummary: true })).summaryVerified, true);
   await writeFile(path.join(fresh, "database-2026-09-26.sql.gz"), await gzipAsync(fullBackupSql.replaceAll("bigint", "varchar(50)")));
   await assert.rejects(inspectBackup(fresh, { now, requireSummary: true }), /summary mismatch: database(?:Bytes|Sha256)/);
+});
+
+test("backup binds the authoritative mail snapshot and cannot silently omit or swap it", async (t) => {
+  const fixture = await mkdtemp(path.join(os.tmpdir(), "ukr-cutover-mail-dns-"));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const backup = await createBackup(fixture, now, true);
+  const snapshotPath = path.join(backup, productionMailDnsFile);
+  await writeFile(snapshotPath, JSON.stringify(mailBaseline));
+  await assert.rejects(inspectBackup(backup, { now, requireSummary: true }), /summary mismatch: mailDnsSha256/);
+  const summary = await buildBackupSummary(backup, path.join(backup, "database-2026-09-26.sql.gz"));
+  await writeFile(path.join(backup, "backup-summary.json"), JSON.stringify({ ...summary, completedAt: new Date(now).toISOString() }));
+  const checked = await inspectBackup(backup, { now, requireSummary: true });
+  assert.deepEqual(checked.mailDns, mailBaseline);
+  assert.equal(checked.capturedAt, mailBaseline.capturedAt);
+  await writeFile(snapshotPath, JSON.stringify({ ...mailBaseline, dmarc: "v=DMARC1; p=none" }));
+  await assert.rejects(inspectBackup(backup, { now, requireSummary: true }), /summary mismatch: mailDnsSha256/);
+  await rm(snapshotPath);
+  await assert.rejects(inspectBackup(backup, { now, requireSummary: true }), /summary mismatch: mailDnsSha256/);
 });
 
 test("live deploy requires a successful isolated restore bound to the exact backup", async (t) => {

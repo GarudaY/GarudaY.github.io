@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cmsPublicationFile } from "./cms-publication.mjs";
+import { assertProductionMailDnsUnchanged } from "./production-mail-dns.mjs";
 import {
   findLatestBackup,
   runPreflight,
@@ -144,6 +145,7 @@ export async function stageProduction(options) {
     );
   }
   if (options.apply) assertInitialProductionStage(report);
+  const mailDns = report.checks.find(({ check }) => check === "fresh-backup")?.mailDns;
 
   const python =
     process.env.PYTHON?.trim() ||
@@ -177,6 +179,7 @@ export async function stageProduction(options) {
         throw new Error(`${name} is required for production staging`);
       }
     }
+    await assertProductionMailDnsUnchanged(mailDns);
   }
   await run(
     python,
@@ -187,6 +190,7 @@ export async function stageProduction(options) {
   );
   if (options.apply) {
     const samples = await verifyRemoteSamples(options.packageDirectory);
+    await assertProductionMailDnsUnchanged(mailDns);
     console.log(`Verified staged production samples: ${samples.join(", ")}`);
   }
   return { report, backupDirectory, applied: options.apply };

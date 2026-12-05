@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { resolveMx, resolveTxt } from "node:dns/promises";
 import { access, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gunzip } from "node:zlib";
@@ -7,6 +6,13 @@ import { promisify } from "node:util";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 import { buildBackupSummary } from "./backup-production.mjs";
+import {
+  productionMailDnsFile,
+  productionMailDomain,
+  readProductionMailDns,
+  validateProductionMailDns,
+  verifyMailDnsContinuity,
+} from "./production-mail-dns.mjs";
 import {
   cmsPublicationFile,
   validateCmsPublicationReceipt,
@@ -272,6 +278,7 @@ export async function inspectBackup(
   let completedAt = Number.POSITIVE_INFINITY;
   let wpConfigSource = null;
   let databaseRestore = null;
+  let mailDns = null;
   if (summaryText !== null) {
     const recorded = JSON.parse(summaryText);
     completedAt = Date.parse(recorded?.completedAt);
@@ -282,6 +289,19 @@ export async function inspectBackup(
     for (const [field, value] of Object.entries(actual)) {
       if (field !== "completedAt" && recorded[field] !== value) {
         throw new Error(`Backup verification summary mismatch: ${field}`);
+      }
+    }
+    if (recorded.mailDnsSha256 !== actual.mailDnsSha256) {
+      throw new Error("Backup verification summary mismatch: mailDnsSha256");
+    }
+    if (actual.mailDnsSha256) {
+      const contents = await readFile(path.join(backupDirectory, productionMailDnsFile));
+      if (createHash("sha256").update(contents).digest("hex") !== actual.mailDnsSha256) {
+        throw new Error("Mail DNS baseline changed during backup verification");
+      }
+      mailDns = validateProductionMailDns(JSON.parse(contents.toString("utf8")));
+      if (Date.parse(mailDns.capturedAt) > completedAt) {
+        throw new Error("Mail DNS baseline is newer than the completed backup");
       }
     }
     wpConfigSource = actual.wpConfigSource;
@@ -308,7 +328,8 @@ export async function inspectBackup(
       databaseRestore = { verifiedAt: new Date(verifiedAt).toISOString(), tables: actual.databaseTables };
     }
   }
-  const capturedAt = Math.min(manifestStat.mtimeMs, databaseStat.mtimeMs, completedAt);
+  const capturedAt = Math.min(manifestStat.mtimeMs, databaseStat.mtimeMs, completedAt,
+    mailDns ? Date.parse(mailDns.capturedAt) : Number.POSITIVE_INFINITY);
   const ageHours = (now - capturedAt) / 3_600_000;
   if (ageHours < -0.25) throw new Error("Backup is dated in the future");
   return {
@@ -320,6 +341,7 @@ export async function inspectBackup(
     ageHours,
     summaryVerified: summaryText !== null,
     databaseRestore,
+    mailDns,
     wpConfigSource,
     fresh: ageHours <= maxAgeHours,
   };
@@ -469,7 +491,7 @@ export function missingWordPressOperations(index) {
   });
 }
 
-export async function inspectLiveProduction(siteUrl = DEFAULT_SITE_URL) {
+export async function inspectLiveProduction(siteUrl = DEFAULT_SITE_URL, { mailDns } = {}) {
   const base = new URL(siteUrl);
   const checks = [];
   try {
@@ -588,49 +610,18 @@ export async function inspectLiveProduction(siteUrl = DEFAULT_SITE_URL) {
     );
   }
   try {
-    const mx = await resolveMx(base.hostname);
-    checks.push(
-      result(
-        mx.length > 0 ? "pass" : "block",
-        "mail-dns",
-        `${mx.length} MX record${mx.length === 1 ? "" : "s"} remain published for the domain.`,
-        {
-          records: mx.map(({ exchange, priority }) => ({ exchange, priority })),
-        },
-      ),
-    );
+    if (base.hostname !== productionMailDomain) throw new Error("Unexpected production mail domain");
+    const observed = await readProductionMailDns();
+    checks.push(result("pass", "mail-dns", "Authoritative servers agree on MX, SPF and DMARC.", { observed }));
+    try {
+      if (!mailDns) throw new Error("The selected backup has no verified authoritative mail DNS baseline.");
+      verifyMailDnsContinuity(mailDns, observed);
+      checks.push(result("pass", "mail-dns-continuity", "NS, MX, SPF and DMARC match the backup exactly."));
+    } catch (error) {
+      checks.push(result("block", "mail-dns-continuity", error.message));
+    }
   } catch (error) {
-    checks.push(
-      result("block", "mail-dns", `MX lookup failed: ${errorMessage(error)}`),
-    );
-  }
-  try {
-    const [rootTxt, dmarcTxt] = await Promise.all([
-      resolveTxt(base.hostname),
-      resolveTxt(`_dmarc.${base.hostname}`),
-    ]);
-    const rootRecords = rootTxt.map((parts) => parts.join(""));
-    const dmarcRecords = dmarcTxt.map((parts) => parts.join(""));
-    const spf = rootRecords.find((record) => record.startsWith("v=spf1"));
-    const dmarc = dmarcRecords.find((record) => record.startsWith("v=DMARC1"));
-    checks.push(
-      result(
-        spf && dmarc ? "pass" : "warn",
-        "mail-policy-dns",
-        spf && dmarc
-          ? "SPF and DMARC records remain published for the domain."
-          : `Mail policy DNS is incomplete (SPF ${spf ? "present" : "missing"}, DMARC ${dmarc ? "present" : "missing"}).`,
-        { spf: spf ?? null, dmarc: dmarc ?? null },
-      ),
-    );
-  } catch (error) {
-    checks.push(
-      result(
-        "warn",
-        "mail-policy-dns",
-        `SPF/DMARC lookup failed: ${errorMessage(error)}`,
-      ),
-    );
+    checks.push(result("block", "mail-dns", "Authoritative mail DNS check failed: " + errorMessage(error)));
   }
   for (const alias of ["sonnenblume-mg.de", "sonnenblume-mg.org"]) {
     checks.push(
@@ -684,6 +675,7 @@ export async function runPreflight({
   let publication = null;
   let packageEntries = null;
   let backupConfig = null;
+  let backupMailDns = null;
   try {
     const { entries, ...packageState } = await verifyProductionPackage(packageDirectory, {
       siteUrl,
@@ -725,6 +717,7 @@ export async function runPreflight({
         requireRestore: live,
       });
       backupConfig = backupState.wpConfigSource;
+      backupMailDns = backupState.mailDns;
       results.push(
         result(
           backupState.fresh ? "pass" : "block",
@@ -749,7 +742,7 @@ export async function runPreflight({
     }
   }
   if (live) {
-    results.push(...(await inspectLiveProduction(siteUrl)));
+    results.push(...(await inspectLiveProduction(siteUrl, { mailDns: backupMailDns })));
     try {
       const count = await verifyProductionCms(publication, siteUrl);
       results.push(result("pass", "production-cms-publication", "Package matches all " + count + " published WordPress feeds on the main domain."));

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyProductionCms } from "./cms-publication.mjs";
+import { assertProductionMailDnsUnchanged } from "./production-mail-dns.mjs";
 import {
   planProductionArchive,
   checkRetiredPaths,
@@ -66,10 +67,12 @@ export function parseRefreshArguments(args) {
   return options;
 }
 
-function run(command, args, { confirm = false } = {}) {
+function run(command, args, { confirm = false, mailDns = null } = {}) {
   const env = { ...process.env };
   delete env.SNB_PRODUCTION_DEPLOY_CONFIRM;
+  delete env.SNB_PRODUCTION_MAIL_DNS_BASELINE;
   if (confirm) env.SNB_PRODUCTION_DEPLOY_CONFIRM = domain;
+  if (mailDns) env.SNB_PRODUCTION_MAIL_DNS_BASELINE = JSON.stringify(mailDns);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       stdio: "inherit",
@@ -109,6 +112,10 @@ export async function refreshProduction(options) {
     await verifyRemoteSamples(options.next, direct);
     await verifyProductionCms(target.publication, origin);
     await verifyRegistrations();
+    const baseline = process.env.SNB_PRODUCTION_MAIL_DNS_BASELINE;
+    if (baseline || process.env.SNB_PRODUCTION_DEPLOY_CONFIRM === domain) {
+      await assertProductionMailDnsUnchanged(baseline ? JSON.parse(baseline) : null);
+    }
     const remaining = (await checkRetiredPaths(archive.retiredPaths)).filter(
       ({ missing }) => !missing,
     );
@@ -135,12 +142,15 @@ export async function refreshProduction(options) {
       if (!process.env[name]?.trim()) throw new Error(`${name} is required`);
     }
   }
+  let mailDns = null;
   if (options.mode === "--apply") {
     if (!target.fresh)
       throw new Error("Production refresh package is older than 24 hours");
     const backup = await inspectBackup(options.backup, { requireRestore: true });
     if (!backup.fresh)
       throw new Error("Production backup is older than 24 hours");
+    mailDns = backup.mailDns;
+    if (!mailDns) throw new Error("The backup has no verified authoritative mail DNS baseline");
     await run(python, [
       path.join(directory, "upload-wordpress-ftps.py"),
       "--source",
@@ -153,6 +163,7 @@ export async function refreshProduction(options) {
     await verifyRemoteSamples(options.previous, direct);
     await verifyProductionCms(target.publication, origin);
     await verifyRegistrations();
+    await assertProductionMailDnsUnchanged(mailDns);
   }
   const args = [
     path.join(directory, "refresh-production-ftps.py"),
@@ -166,7 +177,7 @@ export async function refreshProduction(options) {
     process.execPath,
   ];
   if (writes) args.push(options.mode);
-  await run(python, args, { confirm: writes });
+  await run(python, args, { confirm: writes, mailDns });
   if (!remote) console.log("Dry run only. No network writes.");
 }
 
