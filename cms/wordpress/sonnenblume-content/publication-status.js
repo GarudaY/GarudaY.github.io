@@ -32,17 +32,34 @@
   root.before(panel);
 
   let generation = 0;
+  let retryTimer;
+  let retries = 0;
+  const retryDelay = 15_000;
+  const retryLimit = 8;
   const hashPattern = /^[a-f0-9]{64}$/;
   const states = {
     checking: "Зіставляємо опубліковані дані з поточною збіркою сайту…",
-    current: "Поточна збірка цього домену містить опубліковану версію розділу.",
-    pending: "Опубліковано в WordPress. Сайт підхопить зміни після оновлення збірки.",
-    unknown: "Не вдалося підтвердити версію на сайті. Це не скасовує збереження в WordPress.",
+    current: "Збірка сайту містить поточну опубліковану версію цього розділу.",
+    pending: "Версія на сайті ще не збігається з WordPress. Зміни з’являться після оновлення збірки.",
+    unknown: "Не вдалося перевірити версію на сайті. Збережені зміни залишаються у WordPress.",
   };
   function show(key) {
+    if (panel.dataset.state === key) return;
     panel.dataset.state = key;
     state.textContent = states[key];
     refresh.disabled = key === "checking";
+  }
+  function clearRetry() {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+  function scheduleRetry() {
+    clearRetry();
+    if (panel.dataset.state !== "pending" || retries === 0 || document.visibilityState === "hidden") return;
+    retryTimer = setTimeout(() => {
+      retries--;
+      void check({ background: true });
+    }, retryDelay);
   }
   async function get(url) {
     const response = await fetch(url, {
@@ -57,9 +74,10 @@
     }
     return response.text();
   }
-  async function check() {
+  async function check({ background = false } = {}) {
+    clearRetry();
     const checkGeneration = ++generation;
-    show("checking");
+    if (!background) show("checking");
     try {
       const [publicBody, receiptBody] = await Promise.all([get(source), get(receipt)]);
       const currentFeed = JSON.parse(publicBody);
@@ -70,12 +88,20 @@
           !hashPattern.test(fingerprint)) throw new Error("Invalid publication evidence");
       const bytes = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(publicBody));
       const live = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      if (checkGeneration === generation) show(live === fingerprint ? "current" : "pending");
+      if (checkGeneration === generation) {
+        show(live === fingerprint ? "current" : "pending");
+        scheduleRetry();
+      }
     } catch {
       if (checkGeneration === generation) show("unknown");
     }
   }
-  refresh.addEventListener("click", check);
-  window.addEventListener("snb:published-content-changed", check);
-  void check();
+  function startCheck() {
+    retries = retryLimit;
+    return check();
+  }
+  refresh.addEventListener("click", startCheck);
+  window.addEventListener("snb:published-content-changed", startCheck);
+  document.addEventListener("visibilitychange", scheduleRetry);
+  void startCheck();
 })();

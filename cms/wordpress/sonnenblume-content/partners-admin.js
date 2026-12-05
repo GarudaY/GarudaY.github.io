@@ -54,7 +54,7 @@
   const sidebar = element("aside", "snb-sidebar");
   const tools = element("div", "snb-list-tools");
   tools.append(button("+ Новий запис", "button button-primary", () => open(null)), button("Оновити список", "button", load));
-  const activate = button("Замінити список на сайті", "button", async () => {
+  const activate = button("Увімкнути список CMS", "button", async () => {
     if (busy || dirty) { show("Спочатку збережіть незавершені зміни.", true); return; }
     if (!window.confirm("Після заміни сайт показуватиме тільки опубліковані тут записи. Перевірте, що всі потрібні організації вже внесено. Продовжити?")) return;
     setBusy(true);
@@ -62,7 +62,7 @@
       await api("/activate", {});
       initialized = true;
       activate.hidden = true;
-      show("Список CMS увімкнено. Зняті з публікації записи не повернуться зі старої версії.");
+      show(config.publicationMessages.activate);
     } catch (error) { show(error.message, true); }
     finally { setBusy(false); }
   });
@@ -289,8 +289,8 @@
       dirty = false;
       setBusy(false);
       await open(result, false);
-      show(action === "publish" ? "Опубліковано. Серверна версія оновиться протягом хвилини; GitHub Pages потребує нової збірки."
-        : action === "archive" ? "Запис знято з публікації."
+      show(action === "publish" ? config.publicationMessages.publish
+        : action === "archive" ? config.publicationMessages.archive
         : action === "submit" ? "Надіслано редактору на перевірку."
         : action === "restore" ? "Версію відновлено у чернетку."
         : "Чернетку збережено. Публічна сторінка не змінена.");

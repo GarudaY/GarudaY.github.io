@@ -98,6 +98,11 @@ const partnerCode = await readFile(
   "utf8",
 );
 const tick = () => new Promise((done) => setImmediate(done));
+const publicationMessages = {
+  publish: "Опубліковано в WordPress. Перевірте стан на сайті.",
+  archive: "Знято з публікації у WordPress. Сайт оновиться після збірки.",
+  activate: "Список CMS увімкнено у WordPress.",
+};
 async function app(canPublish = true, collection = "updates") {
   const root = new Node("div");
   const records = new Map();
@@ -196,6 +201,7 @@ async function app(canPublish = true, collection = "updates") {
           nonce: "initial-nonce",
           canPublish,
           userName: "Автор",
+          publicationMessages,
           teacherOptions:
             collection === "courses"
               ? [
@@ -305,6 +311,18 @@ test("author does not get publication or archive controls", async () => {
   assert.equal(editor.button("Опублікувати"), undefined);
   assert.equal(editor.button("Зняти з публікації"), undefined);
   assert.ok(editor.button("На перевірку"));
+});
+test("each editor distinguishes a WordPress write from a deployed public version", async () => {
+  for (const collection of ["updates", "people", "courses", "events", "volunteer", "partners"]) {
+    const editor = await app(true, collection);
+    await editor.button("Опублікувати").click();
+    assert.ok(editor.root.textContent.includes(publicationMessages.publish), collection);
+    assert.equal(editor.events.at(-1), "snb:published-content-changed", collection);
+    await editor.button("Зняти з публікації").click();
+    await tick();
+    assert.ok(editor.root.textContent.includes(publicationMessages.archive), collection);
+    assert.equal(editor.events.filter((event) => event === "snb:published-content-changed").length, 2, collection);
+  }
 });
 test("safe photo selection, alt and crop are included in the write; removal is explicit", async () => {
   const editor = await app();

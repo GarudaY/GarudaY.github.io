@@ -767,9 +767,9 @@
       await open(result, false);
       show(
         action === "publish"
-          ? "Опубліковано. Серверна версія оновиться протягом хвилини; GitHub Pages потребує нової збірки."
+          ? config.publicationMessages.publish
           : action === "archive"
-            ? "Курс знято з публікації."
+            ? config.publicationMessages.archive
             : action === "submit"
               ? "Надіслано редактору на перевірку."
               : action === "restore"

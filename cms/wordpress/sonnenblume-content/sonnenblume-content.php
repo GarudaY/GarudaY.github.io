@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SONNENBLUME Content
  * Description: Structured bilingual news, people, courses, events, volunteer tasks and partners with review workflow and public APIs for the SONNENBLUME frontend.
- * Version: 0.7.6
+ * Version: 0.7.7
  * Requires at least: 6.5
  * Requires PHP: 8.2
  * License: GPL-2.0-or-later
@@ -11,7 +11,7 @@
 defined('ABSPATH') || exit;
 
 class Sonnenblume_Content {
-    const VERSION = '0.7.6';
+    const VERSION = '0.7.7';
     const TYPE = 'snb_update';
     const COLLECTION = 'updates';
     const LABEL = 'Новини спільноти';
@@ -286,6 +286,11 @@ class Sonnenblume_Content {
             'canPublish' => current_user_can($partners ? Sonnenblume_Partners::PUBLISH : ($volunteer ? Sonnenblume_Volunteer::PUBLISH : ($events ? Sonnenblume_Events::PUBLISH : ($courses ? Sonnenblume_Courses::PUBLISH : ($people ? Sonnenblume_People::PUBLISH : static::PUBLISH))))), 'userName' => wp_get_current_user()->display_name,
             'teacherOptions' => $courses ? Sonnenblume_Courses::teacher_options() : [],
             'courseOptions' => $events ? Sonnenblume_Events::course_options() : [],
+            'publicationMessages' => [
+                'publish' => 'Опубліковано в WordPress. Появу на сайті перевіряйте в блоці «Публікація на сайті».',
+                'archive' => 'Запис знято з публікації у WordPress. Він зникне з сайту після оновлення збірки.',
+                'activate' => 'Список CMS увімкнено у WordPress. Він замінить попередній список після оновлення збірки сайту.',
+            ],
         ]) . ';', 'before');
     }
 

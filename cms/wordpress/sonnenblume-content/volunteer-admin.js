@@ -305,8 +305,8 @@
       setBusy(false);
       await open(result, false);
       show(action === "publish"
-        ? "Опубліковано. Серверна версія оновиться протягом хвилини; GitHub Pages потребує нової збірки."
-        : action === "archive" ? "Завдання знято з публікації."
+        ? config.publicationMessages.publish
+        : action === "archive" ? config.publicationMessages.archive
         : action === "submit" ? "Надіслано редактору на перевірку."
         : action === "restore" ? "Версію відновлено у чернетку."
         : "Чернетку збережено. Публічна сторінка не змінена.");

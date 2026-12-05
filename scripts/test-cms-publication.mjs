@@ -31,6 +31,8 @@ test("the public build receipt contains only fingerprints of the six validated b
 function controller({ source = "/api/people", first = feed([]), marker = receipt(first) } = {}) {
   const listeners = {};
   const requests = [];
+  const timers = new Map();
+  let nextTimer = 0;
   let box, published = first, reported = marker;
   const element = () => ({
     dataset: {},
@@ -40,12 +42,21 @@ function controller({ source = "/api/people", first = feed([]), marker = receipt
     setAttribute(name, state) { this.attributes[name] = state; },
     addEventListener(name, callback) { this[name] = callback; },
   });
+  const document = {
+    getElementById: () => ({ before: (node) => { box = node; } }),
+    createElement: element,
+    addEventListener: (event, listener) => { listeners[event] = listener; },
+    visibilityState: "visible",
+  };
   vm.runInNewContext(script, {
     URL, Uint8Array, TextEncoder, AbortSignal,
-    document: {
-      getElementById: () => ({ before: (node) => { box = node; } }),
-      createElement: element,
+    document,
+    setTimeout: (callback, delay) => {
+      assert.equal(delay, 15_000);
+      timers.set(++nextTimer, callback);
+      return nextTimer;
     },
+    clearTimeout: (id) => timers.delete(id),
     window: {
       location: { origin },
       crypto: webcrypto,
@@ -61,6 +72,12 @@ function controller({ source = "/api/people", first = feed([]), marker = receipt
   });
   return {
     box, requests,
+    timers,
+    runTimer: () => timers.values().next().value?.(),
+    hide: (hidden) => {
+      document.visibilityState = hidden ? "hidden" : "visible";
+      listeners.visibilitychange();
+    },
     setFeed: (value) => { published = value; },
     setReceipt: (value) => { reported = value; },
     publish: () => listeners["snb:published-content-changed"]?.(),
@@ -98,4 +115,37 @@ test("wrong-origin configuration is never used and missing receipts never claim 
   assert.deepEqual(foreign.requests, []);
   const unknown = controller({ marker: "{\"schemaVersion\":1,\"collections\":{\"people\":\"invalid\"}}" });
   await stateIs(unknown.box, "unknown");
+});
+
+test("pending publications recheck automatically, pause off-screen and stop once confirmed", async () => {
+  const ui = controller();
+  await stateIs(ui.box, "current");
+  const edited = feed([{ title: "Після редагування" }]);
+  ui.setFeed(edited);
+  await ui.publish();
+  await stateIs(ui.box, "pending");
+  assert.equal(ui.timers.size, 1);
+  ui.hide(true);
+  assert.equal(ui.timers.size, 0);
+  ui.hide(false);
+  assert.equal(ui.timers.size, 1);
+  ui.setReceipt(receipt(edited));
+  ui.runTimer();
+  await stateIs(ui.box, "current");
+  assert.equal(ui.timers.size, 0);
+});
+
+test("an unchanged build stops retrying after eight background checks", async () => {
+  const ui = controller();
+  await stateIs(ui.box, "current");
+  ui.setFeed(feed([{ title: "Очікування" }]));
+  await ui.publish();
+  await stateIs(ui.box, "pending");
+  for (let attempt = 0; attempt < 8; attempt++) {
+    assert.equal(ui.timers.size, 1);
+    ui.runTimer();
+    for (let turn = 0; turn < 30 && attempt < 7 && ui.timers.size === 0; turn++) await setTimeout(10);
+  }
+  assert.equal(ui.box.dataset.state, "pending");
+  assert.equal(ui.timers.size, 0);
 });
