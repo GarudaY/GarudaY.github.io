@@ -13,6 +13,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { verifyProductionExport } from "./verify-production-export.mjs";
 import { productionContentFile, validateProductionContent } from "./production-content.mjs";
+import { productionLegacyPaths } from "./production-legacy-paths.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaultSource = path.join(root, ".pages-out");
@@ -48,12 +49,12 @@ function assertGeneratedDirectory(destination) {
   }
 }
 
-async function copyTree(source, destination, relative = "") {
+async function copyTree(source, destination, legacy, relative = "") {
   const copied = [];
-  await mkdir(destination, { recursive: true });
   for (const entry of await readdir(source, { withFileTypes: true })) {
     const childRelative = relative ? `${relative}/${entry.name}` : entry.name;
     if (!relative && excludedTopLevel.has(entry.name)) continue;
+    if (legacy.fallbacks.has(childRelative.toLowerCase())) continue;
     if (!relative && protectedWordPressPaths.has(entry.name.toLowerCase())) {
       throw new Error(
         `Static export collides with protected WordPress path: ${entry.name}`,
@@ -63,9 +64,11 @@ async function copyTree(source, destination, relative = "") {
     const destinationPath = path.join(destination, entry.name);
     if (entry.isDirectory()) {
       copied.push(
-        ...(await copyTree(sourcePath, destinationPath, childRelative)),
+        ...(await copyTree(sourcePath, destinationPath, legacy, childRelative)),
       );
     } else if (entry.isFile()) {
+      legacy.assertSafe(childRelative);
+      await mkdir(destination, { recursive: true });
       await copyFile(sourcePath, destinationPath);
       copied.push(childRelative.replaceAll("\\", "/"));
     }
@@ -115,7 +118,7 @@ export async function prepareProductionUpload({
   await rm(destination, { recursive: true, force: true });
   const webroot = path.join(destination, "webroot");
   const serverConfig = path.join(destination, "server-config");
-  const files = await copyTree(source, webroot);
+  const files = await copyTree(source, webroot, await productionLegacyPaths());
   await mkdir(serverConfig, { recursive: true });
   await copyFile(
     path.join(source, "legacy-redirects.htaccess"),
@@ -168,6 +171,7 @@ export async function prepareProductionUpload({
       "",
       "1. Create and verify a fresh WordPress files + database backup before changing production.",
       "2. Upload only the CONTENTS of webroot/; do not delete existing WordPress files or directories.",
+      "   Root index.html and legacy HTML fallbacks are intentionally excluded: Apache redirects those addresses only after the switch.",
       "3. Download the current production .htaccess and keep the untouched file as part of the rollback backup.",
       "4. Create a separate preview without overwriting either input:",
       "   node server-config/merge-production-htaccess.mjs --current <downloaded-.htaccess> --rules server-config/legacy-redirects.htaccess --output <merged-preview.htaccess>",

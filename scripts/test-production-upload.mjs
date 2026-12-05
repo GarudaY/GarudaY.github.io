@@ -24,6 +24,7 @@ async function createExportFixture(parent) {
   await mkdir(path.join(source, "de"), { recursive: true });
   await mkdir(path.join(source, "_next"), { recursive: true });
   await mkdir(path.join(source, ".github"), { recursive: true });
+  await mkdir(path.join(source, "spenden"), { recursive: true });
   await writeFile(
     path.join(source, "robots.txt"),
     "User-Agent: *\nAllow: /\n\nSitemap: https://sonnenblume-mg.com/sitemap.xml\n",
@@ -45,6 +46,8 @@ async function createExportFixture(parent) {
     renderApacheLegacyRedirects(legacy.redirects),
   );
   await writeFile(path.join(source, ".nojekyll"), "");
+  await writeFile(path.join(source, "index.html"), "<h1>Preview redirect for static hosts only</h1>");
+  await writeFile(path.join(source, "spenden", "index.html"), "<h1>Preview fallback for static hosts only</h1>");
   await writeFile(path.join(source, ".github", "workflow.yml"), "preview only");
   return source;
 }
@@ -69,6 +72,10 @@ test("production package separates webroot from server configuration", async () 
     const sourceCommit = "a".repeat(40);
     const result = await prepareProductionUpload({ source, destination, sourceCommit });
     assert.equal(result.files, 4);
+    await access(path.join(source, "index.html"));
+    await access(path.join(source, "spenden", "index.html"));
+    await assert.rejects(access(path.join(destination, "webroot", "index.html")));
+    await assert.rejects(access(path.join(destination, "webroot", "spenden")));
     await access(path.join(destination, "webroot", "de", "index.html"));
     await access(
       path.join(destination, "server-config", "legacy-redirects.htaccess"),
@@ -118,6 +125,15 @@ test("production package separates webroot from server configuration", async () 
   } finally {
     await rm(fixture, { recursive: true, force: true });
   }
+});
+
+test("production package rejects non-fallback files beneath a legacy WordPress address", async (t) => {
+  const fixture = await mkdtemp(path.join(os.tmpdir(), "ukr-production-legacy-collision-"));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const source = await createExportFixture(fixture);
+  await writeFile(path.join(source, "spenden", "other.txt"), "not a fallback");
+  await assert.rejects(prepareProductionUpload({ source, destination: path.join(fixture, "package") }),
+    /could shadow an active WordPress address: spenden\/other\.txt/);
 });
 
 test("production package refuses WordPress path collisions", async () => {

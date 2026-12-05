@@ -79,6 +79,14 @@ class ProductionDeployValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Protected WordPress path"):
             self.validate()
 
+    def test_rejects_root_html_and_legacy_directories_before_accessing_ftp(self):
+        self.manifest["webroot"]["entries"][0]["path"] = "index.html"
+        with self.assertRaisesRegex(ValueError, "Protected WordPress path"):
+            self.validate()
+        self.manifest["webroot"]["entries"][0]["path"] = "spenden/index.html"
+        with self.assertRaisesRegex(ValueError, "could shadow an active WordPress address"):
+            self.validate()
+
     def test_rejects_wrong_origin_stale_package_and_unsafe_remote_root(self):
         self.manifest["siteUrl"] = "https://staging.sonnenblume-mg.com"
         with self.assertRaisesRegex(ValueError, "expected https://sonnenblume-mg.com"):

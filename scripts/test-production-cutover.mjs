@@ -19,6 +19,7 @@ import {
 } from "./production-mail-dns.mjs";
 import { describeProductionContent, verifyProductionRegistrations } from "./production-content.mjs";
 import {
+  assertLegacyHomepageStillActive,
   inspectBackup,
   inspectInitialUploadRollback,
   missingWordPressOperations,
@@ -32,6 +33,21 @@ const now = Date.parse("2026-09-26T12:00:00.000Z");
 const registration = { slug: "workshop", capacity: 8, startsAt: "2027-01-25T16:00:00+01:00" };
 const editorial = { schema: 1, source: "editorial", registrations: [registration] };
 const siteUrl = "https://sonnenblume-mg.com";
+
+test("staging verification requires the WordPress homepage still to respond before cutover", async () => {
+  const legacy = async (url, options) => {
+    assert.equal(url.toString(), siteUrl + "/");
+    assert.equal(options.redirect, "manual");
+    return new Response('<script src="/wp-content/plugins/example/app.js"></script>');
+  };
+  await assertLegacyHomepageStillActive(siteUrl, legacy);
+  for (const response of [
+    new Response("<h1>New static site</h1>"),
+    new Response("", { status: 301, headers: { location: "/de/" } }),
+  ]) {
+    await assert.rejects(assertLegacyHomepageStillActive(siteUrl, async () => response), /old WordPress homepage is no longer active/);
+  }
+});
 const mailBaseline = {
   schema: 1,
   domain: "sonnenblume-mg.com",
@@ -180,10 +196,11 @@ async function createPackage(
   const webroot = path.join(directory, "webroot");
   const serverConfig = path.join(directory, "server-config");
   await mkdir(webroot, { recursive: true });
+  await mkdir(path.join(webroot, "de"));
   await mkdir(serverConfig, { recursive: true });
   const html = Buffer.from("<h1>Production</h1>");
   const rules = Buffer.from("RewriteRule ^old/$ /de/ [R=301,L]");
-  await writeFile(path.join(webroot, "index.html"), html);
+  await writeFile(path.join(webroot, "de", "index.html"), html);
   await writeFile(path.join(serverConfig, "legacy-redirects.htaccess"), rules);
   const entry = (filePath, content) => ({
     path: filePath,
@@ -199,7 +216,7 @@ async function createPackage(
       webroot: {
         files: 1,
         bytes: html.length,
-        entries: [entry("index.html", html)],
+        entries: [entry("de/index.html", html)],
       },
       serverConfig: [entry("legacy-redirects.htaccess", rules)],
     }),
@@ -257,7 +274,7 @@ test("production package verification catches tampering", async () => {
     assert.equal(verified.files, 1);
     assert.equal(verified.fresh, true);
     await writeFile(
-      path.join(packageDirectory, "webroot", "index.html"),
+      path.join(packageDirectory, "webroot", "de", "index.html"),
       "tampered",
     );
     await assert.rejects(

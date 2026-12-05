@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { cmsPublicationFile } from "./cms-publication.mjs";
 import { assertProductionMailDnsUnchanged } from "./production-mail-dns.mjs";
 import {
+  assertLegacyHomepageStillActive,
   findLatestBackup,
   runPreflight,
 } from "./verify-production-cutover.mjs";
@@ -190,6 +191,7 @@ export async function stageProduction(options) {
   );
   if (options.apply) {
     const samples = await verifyRemoteSamples(options.packageDirectory);
+    await assertLegacyHomepageStillActive(productionOrigin);
     await assertProductionMailDnsUnchanged(mailDns);
     console.log(`Verified staged production samples: ${samples.join(", ")}`);
   }

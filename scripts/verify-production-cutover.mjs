@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 import { buildBackupSummary } from "./backup-production.mjs";
+import { productionLegacyPaths } from "./production-legacy-paths.mjs";
 import {
   productionMailDnsFile,
   productionMailDomain,
@@ -132,6 +133,8 @@ export async function verifyProductionPackage(
   const expectedFiles = manifest.webroot.entries
     .map((entry) => entry.path)
     .sort();
+  const legacy = await productionLegacyPaths();
+  for (const relative of expectedFiles) legacy.assertSafe(relative);
   if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
     throw new Error(
       "Webroot contents do not exactly match the production manifest",
@@ -440,6 +443,19 @@ function errorMessage(error) {
   return error?.message || error?.code || String(error);
 }
 
+export async function assertLegacyHomepageStillActive(siteUrl, fetchImpl = fetch) {
+  const response = await fetchImpl(new URL("/", siteUrl), {
+    redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(12_000),
+  });
+  if (response.status !== 200 || !isLegacyWordPressHome(await response.text())) {
+    throw new Error("The old WordPress homepage is no longer active; do not switch routing.");
+  }
+}
+
+function isLegacyWordPressHome(body) {
+  return /wp-content\/(themes|plugins)|<meta[^>]+generator[^>]+WordPress/i.test(body);
+}
+
 async function inspectRedirect(
   source,
   destination,
@@ -500,10 +516,7 @@ export async function inspectLiveProduction(siteUrl = DEFAULT_SITE_URL, { mailDn
       "/",
       (status) => status === 200,
     );
-    const oldWordPress =
-      /wp-content\/(themes|plugins)|<meta[^>]+generator[^>]+WordPress/i.test(
-        rootResponse.body,
-      );
+    const oldWordPress = isLegacyWordPressHome(rootResponse.body);
     checks.push(
       result(
         rootResponse.ok ? "pass" : "block",

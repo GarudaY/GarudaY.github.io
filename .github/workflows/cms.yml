@@ -37,6 +37,8 @@ on:
       - "scripts/snapshot-cms-media.mjs"
       - "scripts/production-content.mjs"
       - "scripts/production-mail-dns.mjs"
+      - "scripts/production-legacy-paths.mjs"
+      - "scripts/test-apache-cutover.mjs"
       - "scripts/verify-production-cutover.mjs"
       - "scripts/test-production-cutover.mjs"
       - "scripts/production-archive.mjs"
@@ -91,3 +93,12 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: https://sonnenblume-mg.com
           NEXT_PUBLIC_API_MODE: wordpress
           NEXT_TELEMETRY_DISABLED: "1"
+      - name: Rehearse all production redirects in Apache without hosting access
+        if: startsWith(github.ref, 'refs/heads/codex/release-candidate-')
+        run: |
+          if [ ! -x /usr/sbin/apache2 ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends apache2-bin
+          fi
+          npm run prepare:production-upload
+          node scripts/test-apache-cutover.mjs

@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyProductionCms } from "./cms-publication.mjs";
 import { assertProductionMailDnsUnchanged } from "./production-mail-dns.mjs";
+import { verifyLegacyHttpRedirects } from "./production-legacy-paths.mjs";
 import { mergeHtaccess } from "./merge-production-htaccess.mjs";
 import { verifyProductionRegistrations } from "./production-content.mjs";
 import { verifyRemoteSamples } from "./stage-production.mjs";
@@ -275,13 +276,14 @@ export async function switchProduction(options) {
     await run(python, [...baseArguments, "--apply"], environment);
     try {
       const checks = await verifyCutoverWithRetries();
+      const legacyRedirects = await verifyLegacyHttpRedirects(productionOrigin);
       const { content, publication } = report.checks.find((check) => check.check === "production-package");
       await verifyProductionCms(publication, productionOrigin);
       await verifyProductionRegistrations(content, productionOrigin);
       const samples = await verifyRemoteSamples(options.packageDirectory);
       await assertProductionMailDnsUnchanged(mailDns);
       console.log(
-        `Production switch verified: root ${checks.root}, legacy ${checks.legacy}, API ${checks.api}, admin ${checks.admin}; samples ${samples.length}.`,
+        `Production switch verified: root ${checks.root}, ${legacyRedirects} legacy redirects, API ${checks.api}, admin ${checks.admin}; samples ${samples.length}.`,
       );
       return { report, backupDirectory, applied: true, checks };
     } catch (verificationError) {

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlsplit
 import re
 import ssl
 import threading
@@ -26,6 +27,7 @@ PROTECTED_ROOT_PATHS = {
     ".htaccess",
     ".htpasswd",
     "index.php",
+    "index.html",
     "wp-admin",
     "wp-content",
     "wp-includes",
@@ -80,6 +82,16 @@ def parse_generated_at(value):
     return parsed.astimezone(timezone.utc)
 
 
+def legacy_directories():
+    source = Path(__file__).with_name("legacy-redirects.json")
+    configuration = json.loads(source.read_text(encoding="utf-8"))
+    return {
+        unquote(urlsplit(entry["source"]).path, errors="strict").strip("/").lower()
+        for entry in configuration["redirects"]
+        if urlsplit(entry["source"]).path != "/"
+    }
+
+
 def list_source_files(source):
     files = []
     for directory, directory_names, file_names in os.walk(source, followlinks=False):
@@ -130,6 +142,7 @@ def validate_package(
         raise ValueError("Production webroot manifest has no files")
 
     source_root = source.resolve()
+    legacy = legacy_directories()
     seen = set()
     validated = []
     total = 0
@@ -138,6 +151,9 @@ def validate_package(
             raise ValueError(f"Manifest entry {index} must be an object")
         normalized = normalize_relative(entry.get("path"))
         relative = str(normalized)
+        name = relative.lower()
+        if any(name == parent or name.startswith(parent + "/") for parent in legacy):
+            raise ValueError(f"Production upload could shadow an active WordPress address: {relative}")
         if relative in seen:
             raise ValueError(f"Duplicate webroot path: {relative}")
         seen.add(relative)
