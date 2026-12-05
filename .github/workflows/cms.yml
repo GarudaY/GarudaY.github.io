@@ -68,6 +68,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Audit high and critical npm advisories
+        run: npm audit --audit-level=high
       - name: Check code style
         run: npm run lint
       - name: Check TypeScript

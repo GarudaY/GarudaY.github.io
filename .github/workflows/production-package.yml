@@ -67,6 +67,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Audit high and critical npm advisories
+        run: npm audit --audit-level=high
+
       - name: Build production export from the editorial CMS
         run: npm run build:pages
         env:

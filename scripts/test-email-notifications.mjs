@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import nodemailer from "nodemailer";
 import ts from "typescript";
 
 const source = await readFile(
@@ -23,6 +24,8 @@ const originals = new Map(
 const transports = [];
 const messages = [];
 let sendError = null;
+let renderToMemory = false;
+const rendered = [];
 const compiledModule = { exports: {} };
 const compile = new Function("require", "module", "exports", outputText);
 compile(
@@ -36,6 +39,17 @@ compile(
             async sendMail(message) {
               if (sendError) throw sendError;
               messages.push(message);
+              if (renderToMemory) {
+                const transport = nodemailer.createTransport({
+                  streamTransport: true,
+                  buffer: true,
+                  disableFileAccess: options.disableFileAccess,
+                  disableUrlAccess: options.disableUrlAccess,
+                });
+                const result = await transport.sendMail(message);
+                rendered.push(result);
+                return result;
+              }
               return { accepted: [message.to], rejected: [] };
             },
           };
@@ -60,6 +74,8 @@ function reset() {
   transports.length = 0;
   messages.length = 0;
   sendError = null;
+  renderToMemory = false;
+  rendered.length = 0;
 }
 test.after(() => {
   for (const key of Object.keys(process.env))
@@ -113,6 +129,22 @@ test("recipient overrides and encrypted STARTTLS on port 587 work", async () => 
   assert.equal(transports[0].port, 587);
   assert.equal(transports[0].secure, false);
   assert.equal(transports[0].requireTLS, true);
+});
+
+test("Nodemailer serializes the form message without opening a network connection", async () => {
+  renderToMemory = true;
+  process.env.SMTP_FROM = "website@example.invalid";
+  process.env.FORM_RECIPIENT_COURSES = "courses@example.invalid";
+  await notifications.sendContactNotification(contact("courses"));
+  assert.equal(rendered.length, 1);
+  const { envelope, message } = rendered[0];
+  assert.deepEqual(envelope, { from: "website@example.invalid", to: ["courses@example.invalid"] });
+  assert.ok(Buffer.isBuffer(message));
+  const raw = message.toString("utf8");
+  assert.match(raw, /^To: courses@example\.invalid\r?$/m);
+  assert.match(raw, /^Reply-To:.*reply@example\.invalid.*\r?$/m);
+  assert.match(raw, /^Content-Type: text\/plain\b/im);
+  assert.match(raw, /volunteering-events/);
 });
 
 test("invalid SMTP settings fail instead of falsely reporting a send", async () => {

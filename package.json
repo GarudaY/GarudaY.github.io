@@ -39,39 +39,56 @@
     "test:notifications": "node --test scripts/test-email-notifications.mjs scripts/test-donation-qr.mjs"
   },
   "dependencies": {
-    "@opennextjs/cloudflare": "^1.20.2",
+    "@opennextjs/cloudflare": "^1.20.20",
     "drizzle-orm": "^0.45.2",
     "lucide-react": "^1.24.0",
-    "next": "^16.3.5",
-    "nodemailer": "^9.1.1",
+    "next": "~16.4.6",
+    "nodemailer": "^10.6.3",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    },
+    "@node-minify/terser": {
+      "terser": "5.51.4"
+    },
+    "@php-wasm/node": {
+      "ws": "8.23.1"
+    },
+    "@php-wasm/xdebug-bridge": {
+      "ws": "8.23.1"
+    },
     "@wp-playground/cli": {
       "express": {
-        "qs": "6.16.0"
+        "proxy-addr": "2.0.8"
       }
-    }
+    },
+    "@wp-playground/storage": {
+      "isomorphic-git": "1.45.1"
+    },
+    "body-parser@1.20.x": "1.20.9",
+    "qs": "6.16.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
-    "@types/nodemailer": "^8.0.1",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@wp-playground/cli": "3.1.53",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
-    "eslint-config-next": "^16.3.5",
+    "eslint-config-next": "~16.4.6",
     "jsqr": "^1.4.0",
     "pngjs": "^7.0.0",
     "prettier": "^3.9.5",
     "qrcode": "^1.5.4",
-    "sharp": "0.35.4",
+    "sharp": "0.35.6",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "wrangler": "^4.115.0"
+    "wrangler": "^4.148.0"
   }
 }
