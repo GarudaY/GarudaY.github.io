@@ -13,6 +13,7 @@ import {
   verifyProductionCms,
 } from "./cms-publication.mjs";
 import {
+  productionDkimSelector,
   productionMailDnsFile,
   readProductionMailDns,
   verifyMailDnsContinuity,
@@ -56,19 +57,22 @@ test("staging verification requires the WordPress homepage still to respond befo
   }
 });
 const mailBaseline = {
-  schema: 1,
+  schema: 2,
   domain: "sonnenblume-mg.com",
   capturedAt: new Date(now - 60_000).toISOString(),
   authorities: ["ns-a.example.test", "ns-b.example.test"],
   mx: [{ exchange: "mx.example.test", priority: 10 }],
   spf: "v=spf1 -all",
+  dkim: { selector: productionDkimSelector, record: "v=DKIM1; k=rsa; p=QUJDRA==" },
   dmarc: "v=DMARC1; p=reject",
 };
 
 test("mail baseline comes from all authorities and tolerates DNS ordering and TXT fragmentation", async () => {
   const suffix = "_dmarc." + mailBaseline.domain;
+  const dkimName = productionDkimSelector + "._domainkey." + mailBaseline.domain;
   const asked = [];
-  const fixture = (different = false) => ({
+  const askedDkim = [];
+  const fixture = (difference) => ({
     now: new Date(mailBaseline.capturedAt),
     findAuthorities: async (name) => {
       assert.equal(name, mailBaseline.domain);
@@ -81,14 +85,28 @@ test("mail baseline comes from all authorities and tolerates DNS ordering and TX
         assert.equal(name, mailBaseline.domain);
         return [{ exchange: "MX.EXAMPLE.TEST.", priority: 10 }];
       },
-      resolveTxt: async (name) => name === suffix
-        ? [[different && ip.endsWith(".2") ? "v=DMARC1; p=none" : "v=DMARC1; p=reject"]]
-        : ip.endsWith(".1") ? [["v=spf1 ", "-all"], ["unrelated=txt"]] : [["v=spf1 -all"]],
+      resolveTxt: async (name) => {
+        if (name === dkimName) {
+          askedDkim.push(ip);
+          if (difference === "missing") return [];
+          if (difference === "revoked") return [["v=DKIM1; p="]];
+          if (difference === "dkim" && ip.endsWith(".2")) return [["v=DKIM1; k=rsa; p=MTIzNA=="]];
+          return ip.endsWith(".1") ? [["v=DKIM1; k=rsa; ", "p=QUJDRA=="]] : [[mailBaseline.dkim.record]];
+        }
+        if (name === suffix) return [[difference === "dmarc" && ip.endsWith(".2") ? "v=DMARC1; p=none" : "v=DMARC1; p=reject"]];
+        assert.equal(name, mailBaseline.domain);
+        return ip.endsWith(".1") ? [["v=spf1 ", "-all"], ["unrelated=txt"]] : [["v=spf1 -all"]];
+      },
     }),
   });
   assert.deepEqual(await readProductionMailDns(fixture()), mailBaseline);
   assert.deepEqual(asked.sort(), ["192.0.2.1", "192.0.2.2"]);
-  await assert.rejects(readProductionMailDns(fixture(true)), /authoritative production DNS servers disagree/i);
+  assert.deepEqual(askedDkim.sort(), ["192.0.2.1", "192.0.2.2"]);
+  for (const field of ["dmarc", "dkim"]) {
+    await assert.rejects(readProductionMailDns(fixture(field)), /authoritative production DNS servers disagree/i);
+  }
+  await assert.rejects(readProductionMailDns(fixture("missing")), /exactly one TXT record.*DKIM/);
+  await assert.rejects(readProductionMailDns(fixture("revoked")), /DKIM record has no usable public key/);
 });
 
 test("cutover guard rejects changes in any mail DNS field without relying on record counts", () => {
@@ -98,11 +116,16 @@ test("cutover guard rejects changes in any mail DNS field without relying on rec
     ["mx", [{ exchange: "new-mx.example.test", priority: 10 }]],
     ["mx", [{ exchange: "mx.example.test", priority: 20 }]],
     ["spf", "v=spf1 ~all"],
+    ["dkim", { ...mailBaseline.dkim, record: "v=DKIM1; k=rsa; p=MTIzNA==" }],
+    ["dkim", { ...mailBaseline.dkim, selector: "previous-selector" }],
     ["dmarc", "v=DMARC1; p=none"],
   ]) {
     assert.throws(verifyMailDnsContinuity.bind(null, mailBaseline, { ...mailBaseline, [field]: value }),
       new RegExp("differs from the backup: " + field));
   }
+  const { dkim, ...older } = mailBaseline;
+  assert.ok(dkim);
+  assert.throws(() => verifyMailDnsContinuity({ ...older, schema: 1 }, mailBaseline), /new authoritative mail DNS snapshot with DKIM/);
 });
 
 test("live editorial check requires all six snapshotted feeds even without event registrations", async () => {

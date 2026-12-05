@@ -639,11 +639,11 @@ export async function inspectLiveProduction(siteUrl = DEFAULT_SITE_URL, { mailDn
   try {
     if (base.hostname !== productionMailDomain) throw new Error("Unexpected production mail domain");
     const observed = await readProductionMailDns();
-    checks.push(result("pass", "mail-dns", "Authoritative servers agree on MX, SPF and DMARC.", { observed }));
+    checks.push(result("pass", "mail-dns", "Authoritative servers agree on MX, SPF, DKIM and DMARC.", { observed }));
     try {
       if (!mailDns) throw new Error("The selected backup has no verified authoritative mail DNS baseline.");
       verifyMailDnsContinuity(mailDns, observed);
-      checks.push(result("pass", "mail-dns-continuity", "NS, MX, SPF and DMARC match the backup exactly."));
+      checks.push(result("pass", "mail-dns-continuity", "NS, MX, SPF, DKIM and DMARC match the backup exactly."));
     } catch (error) {
       checks.push(result("block", "mail-dns-continuity", error.message));
     }
