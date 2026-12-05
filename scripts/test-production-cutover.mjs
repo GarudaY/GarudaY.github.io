@@ -17,7 +17,13 @@ import {
   readProductionMailDns,
   verifyMailDnsContinuity,
 } from "./production-mail-dns.mjs";
-import { describeProductionContent, verifyProductionRegistrations } from "./production-content.mjs";
+import {
+  assertProductionCmsContent,
+  assertProductionCmsEndpoint,
+  describeProductionContent,
+  productionCmsEndpoint,
+  verifyProductionRegistrations,
+} from "./production-content.mjs";
 import { productionLegacyPaths, renderProductionApacheRules } from "./production-legacy-paths.mjs";
 import {
   assertLegacyHomepageStillActive,
@@ -137,10 +143,23 @@ test("production metadata reflects registration forms actually rendered in both 
     await mkdir(directory, { recursive: true });
     await writeFile(path.join(directory, "index.html"), '<div id="event-registration"></div>');
   }
-  assert.deepEqual(await describeProductionContent(snapshot, fixture), editorial);
+  assert.deepEqual(await describeProductionContent(snapshot, fixture), { ...editorial, cmsSource: "staging" });
+  const release = await describeProductionContent({ ...snapshot, origin: productionCmsEndpoint }, fixture);
+  assert.deepEqual(assertProductionCmsContent(release), { ...editorial, cmsSource: "production" });
+  assert.throws(() => assertProductionCmsContent(editorial), /staging and older unlabelled packages/);
   assert.equal((await describeProductionContent({ ...snapshot, origin: "https://127.0.0.1:9443" }, fixture)).source, "rehearsal");
   await writeFile(path.join(fixture, "uk", "events", registration.slug, "index.html"), "No registration");
   await assert.rejects(describeProductionContent(snapshot, fixture), /differs by language/);
+});
+
+test("the production builder accepts only the public main-domain WordPress endpoint", () => {
+  assert.doesNotThrow(() => assertProductionCmsEndpoint(productionCmsEndpoint));
+  for (const endpoint of [undefined, "https://sonnenblume-mg.com", "https://staging.sonnenblume-mg.com/index.php", `${productionCmsEndpoint}?rest_route=override`]) {
+    assert.throws(() => assertProductionCmsEndpoint(endpoint), /must use https:\/\/sonnenblume-mg\.com\/index\.php/);
+  }
+  for (const auth of [{ username: "staging" }, { password: "fixture-only" }]) {
+    assert.throws(() => assertProductionCmsEndpoint(productionCmsEndpoint, auth), /must not use preview HTTP Basic credentials/);
+  }
 });
 
 test("release gate checks live event parity and seat availability without submitting data", async () => {

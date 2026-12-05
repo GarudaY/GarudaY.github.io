@@ -12,7 +12,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { verifyProductionExport } from "./verify-production-export.mjs";
-import { productionContentFile, validateProductionContent } from "./production-content.mjs";
+import { assertProductionCmsContent, productionContentFile, validateProductionContent } from "./production-content.mjs";
 import {
   cutoverRootDirectory,
   cutoverRootFiles,
@@ -109,6 +109,7 @@ export async function prepareProductionUpload({
   siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://sonnenblume-mg.com",
   apiMode = process.env.NEXT_PUBLIC_API_MODE || "wordpress",
   requireEditorial = process.env.SNB_REQUIRE_EDITORIAL_CONTENT === "1",
+  requireProductionCms = process.env.SNB_REQUIRE_PRODUCTION_CMS === "1",
   sourceCommit = process.env.SNB_PRODUCTION_SOURCE_COMMIT,
 } = {}) {
   source = path.resolve(source);
@@ -128,6 +129,7 @@ export async function prepareProductionUpload({
   if (requireEditorial && content?.source !== "editorial") {
     throw new Error("A fresh build from the association's editorial WordPress is required.");
   }
+  if (requireProductionCms) assertProductionCmsContent(content);
 
   await rm(destination, { recursive: true, force: true });
   const webroot = path.join(destination, "webroot");

@@ -15,6 +15,8 @@ on:
       - "scripts/cms-publication.mjs"
       - "scripts/snapshot-cms-media.mjs"
       - "scripts/production-content.mjs"
+      - "scripts/verify-production-cms-package.mjs"
+      - "scripts/verify-production-cutover.mjs"
       - "scripts/production-mail-dns.mjs"
       - "scripts/production-legacy-paths.mjs"
       - "scripts/verify-editorial-release-2026-11.mjs"
@@ -47,6 +49,14 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      SNB_REQUIRE_CMS_SNAPSHOT: "1"
+      SNB_REQUIRE_PRODUCTION_CMS: "1"
+      WORDPRESS_CMS_URL: https://sonnenblume-mg.com/index.php
+      NEXT_PUBLIC_SITE_URL: https://sonnenblume-mg.com
+      NEXT_PUBLIC_API_BASE_URL: https://sonnenblume-mg.com
+      NEXT_PUBLIC_API_MODE: wordpress
+      NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v6
         with:
@@ -72,21 +82,9 @@ jobs:
 
       - name: Build production export from the editorial CMS
         run: npm run build:pages
-        env:
-          SNB_REQUIRE_CMS_SNAPSHOT: "1"
-          WORDPRESS_CMS_URL: ${{ vars.WORDPRESS_CMS_URL }}
-          WORDPRESS_CMS_HTTP_USER: ${{ secrets.WORDPRESS_CMS_HTTP_USER }}
-          WORDPRESS_CMS_HTTP_PASSWORD: ${{ secrets.WORDPRESS_CMS_HTTP_PASSWORD }}
-          NEXT_PUBLIC_SITE_URL: https://sonnenblume-mg.com
-          NEXT_PUBLIC_API_BASE_URL: https://sonnenblume-mg.com
-          NEXT_PUBLIC_API_MODE: wordpress
 
       - name: Verify production metadata and server endpoints
         run: npm run verify:production-export
-        env:
-          NEXT_PUBLIC_SITE_URL: https://sonnenblume-mg.com
-          NEXT_PUBLIC_API_BASE_URL: https://sonnenblume-mg.com
-          NEXT_PUBLIC_API_MODE: wordpress
 
       - name: Verify approved November editorial changes
         run: node scripts/verify-editorial-release-2026-11.mjs
@@ -96,9 +94,11 @@ jobs:
         env:
           SNB_REQUIRE_EDITORIAL_CONTENT: "1"
           SNB_PRODUCTION_SOURCE_COMMIT: ${{ steps.code.outputs.sha }}
-          NEXT_PUBLIC_SITE_URL: https://sonnenblume-mg.com
-          NEXT_PUBLIC_API_BASE_URL: https://sonnenblume-mg.com
-          NEXT_PUBLIC_API_MODE: wordpress
+
+      - name: Confirm the package matches the current main-site WordPress
+        run: node scripts/verify-production-cms-package.mjs
+        env:
+          SNB_PRODUCTION_SOURCE_COMMIT: ${{ steps.code.outputs.sha }}
 
       - name: Upload verified package
         uses: actions/upload-artifact@v7

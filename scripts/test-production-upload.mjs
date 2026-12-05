@@ -15,9 +15,11 @@ import {
   validateLegacyRedirectConfiguration,
 } from "./legacy-redirects.mjs";
 import { prepareProductionUpload } from "./prepare-production-upload.mjs";
+import { cmsPublicationFile, cmsPublicationReceipt, publicCmsCollections } from "./cms-publication.mjs";
 import { productionContentFile } from "./production-content.mjs";
 import { cutoverRootFiles, cutoverRootPath } from "./production-legacy-paths.mjs";
 import { verifyProductionPackage } from "./verify-production-cutover.mjs";
+import { verifyProductionCmsPackage } from "./verify-production-cms-package.mjs";
 
 async function createExportFixture(parent) {
   const source = path.join(parent, "export");
@@ -53,6 +55,56 @@ async function createExportFixture(parent) {
   await writeFile(path.join(source, ".github", "workflow.yml"), "preview only");
   return source;
 }
+
+test("the final release artifact rejects preview provenance and compares the six main-site feeds before publishing", async (t) => {
+  const fixture = await mkdtemp(path.join(os.tmpdir(), "snb-production-cms-proof-"));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const source = await createExportFixture(fixture);
+  const options = { source, destination: path.join(fixture, "package"), sourceCommit: "b".repeat(40) };
+  const editable = { schema: 1, source: "editorial", registrations: [] };
+  const metadata = path.join(source, productionContentFile);
+  const feeds = new Map(publicCmsCollections.map((name) => [name, JSON.stringify({ schemaVersion: 1, items: [{ name }] })]));
+  await writeFile(path.join(source, cmsPublicationFile), JSON.stringify(cmsPublicationReceipt(feeds)));
+  for (const preview of [editable, { ...editable, cmsSource: "staging" }]) {
+    await writeFile(metadata, JSON.stringify(preview));
+    await assert.rejects(prepareProductionUpload({ ...options, requireProductionCms: true }), /not a release snapshot/);
+  }
+  await prepareProductionUpload(options);
+  const noRequest = () => assert.fail("An invalid production package must not contact the server");
+  await assert.rejects(verifyProductionCmsPackage(options.destination, { fetchImpl: noRequest }), /not a release snapshot/);
+
+  await writeFile(metadata, JSON.stringify({ ...editable, cmsSource: "production" }));
+  await prepareProductionUpload({ ...options, requireProductionCms: true });
+  const verify = (fetchImpl, expectedCommit = options.sourceCommit) =>
+    verifyProductionCmsPackage(options.destination, { fetchImpl, expectedCommit });
+  await assert.rejects(verify(noRequest, "c".repeat(40)), /not built from the checked-out commit/);
+  const requested = [];
+  let edited;
+  const operations = {
+    "/sonnenblume/v1/contact": { methods: ["POST"] },
+    "/sonnenblume/v1/registrations": { methods: ["GET", "POST"] },
+    "/sonnenblume/v1/registrations/(?P<token>[a-f0-9]{64})": { methods: ["GET", "DELETE"] },
+  };
+  const fetchImpl = async (url, options) => {
+    assert.equal(url.origin, "https://sonnenblume-mg.com");
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.method, undefined);
+    assert.equal(options.redirect, "error");
+    if (url.pathname === "/wp-json/") return Response.json({ routes: operations });
+    assert.equal(url.pathname, "/index.php");
+    const [, name] = /^\/sonnenblume\/v1\/([^/]+)\/public$/.exec(url.searchParams.get("rest_route"));
+    requested.push(name);
+    const body = name === edited ? JSON.stringify({ schemaVersion: 1, items: [] }) : feeds.get(name);
+    return new Response(body, { headers: { "content-type": "application/json" } });
+  };
+  assert.deepEqual(await verify(fetchImpl), { collections: 6, openRegistrations: 0 });
+  assert.deepEqual(requested.sort(), [...publicCmsCollections].sort());
+  edited = "updates";
+  await assert.rejects(verify(fetchImpl), /updates \(published feed differs from package\)/);
+  edited = undefined;
+  delete operations["/sonnenblume/v1/contact"];
+  await assert.rejects(verify(fetchImpl), /form routes are missing: POST \/sonnenblume\/v1\/contact/);
+});
 
 test("production package separates webroot from server configuration", async () => {
   const fixture = await mkdtemp(

@@ -36,6 +36,7 @@ on:
       - "scripts/prepare-cms-snapshot.mjs"
       - "scripts/snapshot-cms-media.mjs"
       - "scripts/production-content.mjs"
+      - "scripts/verify-production-cms-package.mjs"
       - "scripts/production-mail-dns.mjs"
       - "scripts/production-legacy-paths.mjs"
       - "scripts/test-apache-cutover.mjs"

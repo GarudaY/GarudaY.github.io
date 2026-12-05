@@ -2,16 +2,26 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 export const productionContentFile = ".production-content.json";
-const editorialOrigins = new Set([
-  "https://staging.sonnenblume-mg.com",
-  "https://sonnenblume-mg.com",
-]);
+export const productionSiteOrigin = "https://sonnenblume-mg.com";
+export const productionCmsEndpoint = `${productionSiteOrigin}/index.php`;
+const stagingCmsOrigin = "https://staging.sonnenblume-mg.com";
 const eventSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+export function assertProductionCmsEndpoint(value, { username, password } = {}) {
+  if (username || password) {
+    throw new Error("The production CMS snapshot must not use preview HTTP Basic credentials.");
+  }
+  if (value !== productionCmsEndpoint) {
+    throw new Error(`The production CMS snapshot must use ${productionCmsEndpoint}.`);
+  }
+}
+
 export async function describeProductionContent(snapshot, directory) {
-  const source = editorialOrigins.has(snapshot.origin && new URL(snapshot.origin).origin)
-    ? "editorial"
-    : "rehearsal";
+  const endpoint = snapshot.origin ? new URL(snapshot.origin) : null;
+  const cmsSource = endpoint?.href === productionCmsEndpoint
+    ? "production"
+    : endpoint?.origin === stagingCmsOrigin ? "staging" : "fixture";
+  const source = cmsSource === "fixture" ? "rehearsal" : "editorial";
   const registrations = [];
   for (const event of snapshot.events?.items ?? []) {
     if (event.eventStatus !== "upcoming" || !event.capacity) continue;
@@ -33,13 +43,17 @@ export async function describeProductionContent(snapshot, directory) {
       });
     }
   }
-  return validateProductionContent({ schema: 1, source, registrations });
+  return validateProductionContent({ schema: 1, source, cmsSource, registrations });
 }
 
 export function validateProductionContent(content) {
   if (
     content?.schema !== 1 ||
     !["editorial", "rehearsal"].includes(content.source) ||
+    (content.cmsSource !== undefined && !(
+      (content.source === "editorial" && ["production", "staging"].includes(content.cmsSource)) ||
+      (content.source === "rehearsal" && content.cmsSource === "fixture")
+    )) ||
     !Array.isArray(content.registrations) ||
     content.registrations.length > 200
   ) {
@@ -59,6 +73,13 @@ export function validateProductionContent(content) {
     seen.add(event.slug);
   }
   return content;
+}
+
+export function assertProductionCmsContent(content) {
+  if (content?.cmsSource !== "production") {
+    throw new Error("This is not a release snapshot from the main site's WordPress. Rebuild directly from production; staging and older unlabelled packages are rehearsal only.");
+  }
+  return validateProductionContent(content);
 }
 
 export async function verifyProductionRegistrations(content, siteUrl, fetchImpl = fetch) {

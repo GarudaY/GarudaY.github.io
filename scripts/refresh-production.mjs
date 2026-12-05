@@ -8,6 +8,7 @@ import {
   checkRetiredPaths,
 } from "./production-archive.mjs";
 import {
+  assertProductionCmsContent,
   verifyClosedProductionRegistrations,
   verifyProductionRegistrations,
 } from "./production-content.mjs";
@@ -98,6 +99,10 @@ export async function refreshProduction(options) {
   if (remote && !archive.editorial)
     throw new Error("Production requires two verified editorial packages");
   const target = await verifyProductionPackage(options.next);
+  if (remote) {
+    assertProductionCmsContent(target.content);
+    assertProductionCmsContent((await verifyProductionPackage(options.previous)).content);
+  }
   const verifyRegistrations = async () => {
     const previous = await verifyProductionPackage(options.previous);
     await verifyProductionRegistrations(target.content, origin);

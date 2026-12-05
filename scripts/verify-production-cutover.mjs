@@ -22,6 +22,7 @@ import {
 } from "./cms-publication.mjs";
 import { mergeHtaccess } from "./merge-production-htaccess.mjs";
 import {
+  assertProductionCmsContent,
   productionContentFile,
   validateProductionContent,
   verifyProductionRegistrations,
@@ -770,6 +771,7 @@ export async function runPreflight({
   if (live) {
     results.push(...(await inspectLiveProduction(siteUrl, { mailDns: backupMailDns })));
     try {
+      assertProductionCmsContent(content);
       const count = await verifyProductionCms(publication, siteUrl);
       results.push(result("pass", "production-cms-publication", "Package matches all " + count + " published WordPress feeds on the main domain."));
     } catch (error) {

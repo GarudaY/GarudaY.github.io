@@ -14,6 +14,7 @@ import {
 import { cmsPartnerSchema, parseCmsPartners } from "../src/lib/cms-partners.ts";
 import { snapshotCmsMedia } from "./snapshot-cms-media.mjs";
 import { cmsPublicationFile, cmsPublicationReceipt } from "./cms-publication.mjs";
+import { assertProductionCmsEndpoint } from "./production-content.mjs";
 
 const root = resolve(".");
 const work = resolve(process.argv[2] || ".pages-work");
@@ -33,6 +34,9 @@ if (process.env.SNB_REQUIRE_CMS_SNAPSHOT === "1" && !base) {
 }
 const cmsHttpUser = process.env.WORDPRESS_CMS_HTTP_USER;
 const cmsHttpPassword = process.env.WORDPRESS_CMS_HTTP_PASSWORD;
+if (process.env.SNB_REQUIRE_PRODUCTION_CMS === "1") {
+  assertProductionCmsEndpoint(base, { username: cmsHttpUser, password: cmsHttpPassword });
+}
 if ((cmsHttpUser && !cmsHttpPassword) || (!cmsHttpUser && cmsHttpPassword)) {
   throw new Error(
     "Set both WORDPRESS_CMS_HTTP_USER and WORDPRESS_CMS_HTTP_PASSWORD, or neither",
