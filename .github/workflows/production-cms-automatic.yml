@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: '2-57/5 * * * *'
   push:
-    branches: [codex/autopublish-staging]
+    branches: [source, codex/autopublish-staging]
     paths: ['.github/workflows/production-cms-automatic.yml']
 
 permissions: {}
@@ -44,10 +44,10 @@ jobs:
           echo 'Verified protected hosting, GitHub-signed identity, transfer digest and authorization self-tests.'
 
   build:
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/source' && vars.SNB_AUTOPUBLISH_ENABLED == 'true'
-    uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@codex/release-candidate-autopublish
+    if: github.ref == 'refs/heads/source' && (github.event_name == 'push' || (github.event_name == 'schedule' && vars.SNB_AUTOPUBLISH_ENABLED == 'true'))
+    uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@code
     with:
-      change-only: true
+      change-only: ${{ github.event_name == 'schedule' }}
     permissions:
       contents: read
 
@@ -66,16 +66,19 @@ jobs:
 
       - name: Deliver only the verified and signed static archive
         shell: bash
+        env:
+          DELIVERY_MODE: ${{ github.event_name == 'schedule' && 'prod' || 'prod-check' }}
         run: |
           set -euo pipefail
           test -f package/production-upload-manifest.json
           (cd package && zip -rq ../release.zip production-upload-manifest.json server-config webroot)
           digest=$(sha256sum release.zip | cut -d' ' -f1)
-          identity=$(curl --fail --silent --show-error --max-time 12 --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=snb-content%3Aprod%3A$digest" | jq -er .value)
+          identity=$(curl --fail --silent --show-error --max-time 12 --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=snb-content%3A$DELIVERY_MODE%3A$digest" | jq -er .value)
           printf '::add-mask::%s\n' "$identity"
           result=$(curl --fail --silent --show-error --max-time 240 \
             --header 'Content-Type: application/zip' --header "X-SNB-Archive-SHA256: $digest" \
+            --header "X-SNB-Release-Mode: $DELIVERY_MODE" \
             --header "X-SNB-Actions-Identity: $identity" --data-binary @release.zip \
             https://sonnenblume-mg.com/snb-release-receiver.php)
           jq -e '.status == "verified"' <<<"$result" >/dev/null
-          echo 'The host verified that the new WordPress content is live.'
+          echo 'The host verified the current live WordPress content.'
