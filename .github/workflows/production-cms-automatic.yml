@@ -30,13 +30,21 @@ jobs:
           test -n "$PREVIEW_USER" && test -n "$PREVIEW_PASSWORD"
           head -c 17000000 /dev/zero > payload
           digest=$(sha256sum payload | cut -d' ' -f1)
-          identity=$(curl --fail --silent --show-error --max-time 12 --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=snb-content%3Astage%3A$digest" | jq -er .value)
+          if ! identity=$(curl --fail --silent --show-error --max-time 12 --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=snb-content%3Astage%3A$digest" | jq -er .value); then
+            echo '::error title=OIDC::GitHub could not issue a staging identity.'
+            exit 1
+          fi
           printf '::add-mask::%s\n' "$identity"
-          result=$(curl --fail --silent --show-error --max-time 50 --user "$PREVIEW_USER:$PREVIEW_PASSWORD" \
+          status=$(curl --silent --show-error --max-time 50 --user "$PREVIEW_USER:$PREVIEW_PASSWORD" \
             --header 'Content-Type: application/zip' --header "X-SNB-Archive-SHA256: $digest" \
-            --header "X-SNB-Actions-Identity: $identity" --data-binary @payload \
+            --header "X-SNB-Actions-Identity: $identity" --data-binary @payload --output result.json --write-out '%{http_code}' \
             https://staging.sonnenblume-mg.com/snb-autopublish-rehearsal.php)
-          jq -e --arg digest "$digest" '.bytes == 17000000 and .payloadSha256 == $digest and .signedIdentity == true and .authorizationSelfTests == true' <<<"$result" >/dev/null
+          if [[ "$status" != 200 ]]; then
+            reason=$(jq -er '.reason | strings | select(test("^[a-z_]{1,40}$"))' result.json 2>/dev/null || true)
+            echo "::error title=Staging receiver::HTTP $status ${reason:-without_reason}"
+            exit 1
+          fi
+          jq -e --arg digest "$digest" '.bytes == 17000000 and .payloadSha256 == $digest and .signedIdentity == true and .authorizationSelfTests == true' result.json >/dev/null
           echo 'Verified protected hosting, GitHub-signed identity, transfer digest and authorization self-tests.'
 
   build:
