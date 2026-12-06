@@ -41,7 +41,7 @@ jobs:
 
   build:
     if: github.event_name == 'schedule' && github.ref == 'refs/heads/source' && vars.SNB_AUTOPUBLISH_ENABLED == 'true'
-    uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@code
+    uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@codex/release-candidate-autopublish
     with:
       change-only: true
     permissions:
