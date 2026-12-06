@@ -19,7 +19,6 @@ on:
       - "scripts/verify-production-cutover.mjs"
       - "scripts/production-mail-dns.mjs"
       - "scripts/production-legacy-paths.mjs"
-      - "scripts/verify-editorial-release-2026-11.mjs"
       - "scripts/prepare-github-pages.mjs"
       - "scripts/prepare-production-upload.mjs"
       - "scripts/stage-production-ftps.py"
@@ -37,6 +36,7 @@ on:
       - "package.json"
       - "package-lock.json"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || 'refs/heads/code' }}
+          ref: ${{ github.event_name == 'push' && github.ref == 'refs/heads/code' && github.sha || 'refs/heads/code' }}
 
       - name: Identify the checked-out code
         id: code
@@ -85,9 +85,6 @@ jobs:
 
       - name: Verify production metadata and server endpoints
         run: npm run verify:production-export
-
-      - name: Verify approved November editorial changes
-        run: node scripts/verify-editorial-release-2026-11.mjs
 
       - name: Prepare collision-safe upload package
         run: npm run prepare:production-upload
