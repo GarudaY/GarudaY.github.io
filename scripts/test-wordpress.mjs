@@ -17,6 +17,16 @@ try {
   assert.ok(mailChecks.checks.length >= 12);
   for (const check of mailChecks.checks) console.log(`PASS: ${check}`);
 
+  const dispatchTest = await readFile(
+    new URL("../cms/wordpress/tests/publication-dispatch.php", import.meta.url), "utf8",
+  );
+  const dispatch = await runtime.playground.run({ code: dispatchTest });
+  assert.equal(dispatch.exitCode, 0, dispatch.errors || dispatch.text);
+  const dispatchChecks = JSON.parse(dispatch.text);
+  assert.equal(dispatchChecks.error, undefined);
+  assert.ok(dispatchChecks.checks.length >= 12);
+  for (const check of dispatchChecks.checks) console.log(`PASS: ${check}`);
+
   const transferHelper = await readFile(
     new URL("../cms/wordpress/sonnenblume-transfer/transfer.php", import.meta.url), "utf8",
   );

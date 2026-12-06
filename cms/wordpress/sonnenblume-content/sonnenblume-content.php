@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SONNENBLUME Content
  * Description: Structured bilingual news, people, courses, events, volunteer tasks and partners with review workflow and public APIs for the SONNENBLUME frontend.
- * Version: 0.7.7
+ * Version: 0.7.8
  * Requires at least: 6.5
  * Requires PHP: 8.2
  * License: GPL-2.0-or-later
@@ -11,7 +11,7 @@
 defined('ABSPATH') || exit;
 
 class Sonnenblume_Content {
-    const VERSION = '0.7.7';
+    const VERSION = '0.7.8';
     const TYPE = 'snb_update';
     const COLLECTION = 'updates';
     const LABEL = 'Новини спільноти';
@@ -213,6 +213,7 @@ class Sonnenblume_Content {
             array_unshift($state['history'], ['revision' => $state['revision'], 'data' => $state['working'], 'at' => $state['updatedAt'], 'replacedBy' => get_current_user_id(), 'action' => $action]);
             $state['history'] = array_slice($state['history'], 0, 20);
         }
+        $was_public = !empty($state['live']) && empty($state['archived']);
         $state['working'] = $data;
         $state['workflow'] = $action === 'submit' ? 'review' : 'draft';
         if ($action === 'publish') {
@@ -233,6 +234,7 @@ class Sonnenblume_Content {
             ? add_post_meta($id, static::META, wp_slash($next_raw), true)
             : update_post_meta($id, static::META, wp_slash($next_raw), $old_raw);
         if (!$saved) return new WP_Error('snb_conflict', 'Конфлікт збереження. Оновіть новину перед повторною спробою.', ['status' => 409]);
+        if ($action === 'publish' || ($action === 'archive' && $was_public)) Sonnenblume_Publication_Dispatch::queue();
         return new WP_REST_Response(static::representation($post, $state), $old_raw === null ? 201 : 200, ['Cache-Control' => 'private, no-store']);
     }
 
@@ -278,6 +280,8 @@ class Sonnenblume_Content {
             'collection' => $collection,
             'source' => rest_url(static::NS . '/' . $collection . '/public'),
             'receipt' => home_url('/cms-publication.json'),
+            'dispatch' => Sonnenblume_Publication_Dispatch::enabled()
+                ? ['url' => rest_url(static::NS . '/publication/status'), 'nonce' => wp_create_nonce('wp_rest')] : null,
         ]) . ';', 'before');
         wp_enqueue_script('snb-content', plugins_url($partners ? 'partners-admin.js' : ($volunteer ? 'volunteer-admin.js' : ($events ? 'events-admin.js' : ($courses ? 'courses-admin.js' : 'admin.js'))), __FILE__), ['snb-publication-status'], static::VERSION, true);
         wp_add_inline_script('snb-content', 'window.SNB_CONTENT = ' . wp_json_encode([
@@ -312,12 +316,15 @@ require_once __DIR__ . '/courses.php';
 require_once __DIR__ . '/events.php';
 require_once __DIR__ . '/volunteer.php';
 require_once __DIR__ . '/partners.php';
+require_once __DIR__ . '/publication-dispatch.php';
 require_once __DIR__ . '/operations-mail.php';
 require_once __DIR__ . '/operations.php';
 
 register_activation_hook(__FILE__, [Sonnenblume_Content::class, 'install']);
 add_action('init', [Sonnenblume_Content::class, 'boot']);
 add_action('rest_api_init', [Sonnenblume_Content::class, 'routes']);
+add_action('rest_api_init', [Sonnenblume_Publication_Dispatch::class, 'register_status']);
+add_action(Sonnenblume_Publication_Dispatch::HOOK, [Sonnenblume_Publication_Dispatch::class, 'dispatch']);
 add_action('admin_menu', [Sonnenblume_Content::class, 'menu']);
 add_action('admin_enqueue_scripts', [Sonnenblume_Content::class, 'assets']);
 add_filter('ajax_query_attachments_args', [Sonnenblume_Content::class, 'media_query']);

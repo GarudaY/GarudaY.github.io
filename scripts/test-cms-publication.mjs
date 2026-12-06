@@ -28,12 +28,12 @@ test("the public build receipt contains only fingerprints of the six validated b
   assert.throws(() => cmsPublicationReceipt(raw), /courses/);
 });
 
-function controller({ source = "/api/people", first = feed([]), marker = receipt(first) } = {}) {
+function controller({ source = "/api/people", first = feed([]), marker = receipt(first), dispatch } = {}) {
   const listeners = {};
   const requests = [];
   const timers = new Map();
   let nextTimer = 0;
-  let box, published = first, reported = marker;
+  let box, published = first, reported = marker, build = "queued";
   const element = () => ({
     dataset: {},
     attributes: {},
@@ -60,12 +60,13 @@ function controller({ source = "/api/people", first = feed([]), marker = receipt
     window: {
       location: { origin },
       crypto: webcrypto,
-      SNB_PUBLICATION: { collection: "people", source, receipt: "/cms-publication.json" },
+      SNB_PUBLICATION: { collection: "people", source, receipt: "/cms-publication.json", dispatch },
       addEventListener: (event, listener) => { listeners[event] = listener; },
     },
     fetch: async (url, options) => {
       requests.push({ url: String(url), options });
-      return new Response(url.pathname === "/api/people" ? published : reported, {
+      return new Response(url.pathname === "/api/people" ? published
+        : url.pathname === "/api/build" ? JSON.stringify({ status: build }) : reported, {
         headers: { "content-type": "application/json" },
       });
     },
@@ -80,6 +81,7 @@ function controller({ source = "/api/people", first = feed([]), marker = receipt
     },
     setFeed: (value) => { published = value; },
     setReceipt: (value) => { reported = value; },
+    setBuild: (value) => { build = value; },
     publish: () => listeners["snb:published-content-changed"]?.(),
     refresh: () => box.children[1].click(),
   };
@@ -115,6 +117,29 @@ test("wrong-origin configuration is never used and missing receipts never claim 
   assert.deepEqual(foreign.requests, []);
   const unknown = controller({ marker: "{\"schemaVersion\":1,\"collections\":{\"people\":\"invalid\"}}" });
   await stateIs(unknown.box, "unknown");
+});
+
+test("the editor shows queued and failed builds without mistaking acceptance for a live update", async () => {
+  const ui = controller({ dispatch: { url: "/api/build", nonce: "fixture-nonce" } });
+  const text = ui.box.children[0].children[1];
+  await stateIs(ui.box, "current");
+  ui.setFeed(feed([{ title: "Нова публікація" }]));
+  await ui.publish();
+  await stateIs(ui.box, "pending");
+  assert.match(text.textContent, /чергу/);
+  ui.setBuild("accepted");
+  await ui.refresh();
+  await stateIs(ui.box, "pending");
+  assert.match(text.textContent, /ще не підтвердили/);
+  ui.setBuild("failed");
+  await ui.refresh();
+  await stateIs(ui.box, "pending");
+  assert.match(text.textContent, /Не вдалося запустити збірку/);
+  assert.ok(ui.requests.every(({ url, options }) => options.headers["X-WP-Nonce"] ===
+    (url === origin + "/api/build" ? "fixture-nonce" : undefined)));
+  const foreign = controller({ dispatch: { url: "https://foreign.example.invalid/api/build", nonce: "private" } });
+  await stateIs(foreign.box, "current");
+  assert.ok(foreign.requests.every(({ options }) => !options.headers["X-WP-Nonce"]));
 });
 
 test("pending publications recheck automatically, pause off-screen and stop once confirmed", async () => {

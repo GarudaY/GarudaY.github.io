@@ -34,7 +34,7 @@ final class Sonnenblume_Partners extends Sonnenblume_Content {
     public static function activate() {
         $public = static::public_updates()->get_data();
         if (!$public['items']) return new WP_Error('snb_validation', 'Спочатку опублікуйте список партнерів.', ['status' => 400]);
-        update_option('snb_partners_initialized', true, false);
+        if (update_option('snb_partners_initialized', true, false)) Sonnenblume_Publication_Dispatch::queue();
         return new WP_REST_Response(['initialized' => true], 200, ['Cache-Control' => 'private, no-store']);
     }
 
