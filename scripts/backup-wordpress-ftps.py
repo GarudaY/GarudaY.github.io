@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
+import re
 import ssl
 import threading
 import time
@@ -41,10 +42,37 @@ def connect(host):
     return ftp
 
 
-def inventory(host, workers=8):
+def probe_access(host, root="/", connect_impl=connect):
+    if root not in ("/", "/sonnenblume-mg.com"):
+        raise ValueError("Invalid webroot for the backup access check")
+    ftp = connect_impl(host)
+    try:
+        expected = {"wp-admin": "dir", "wp-includes": "dir", "wp-content": "dir", "wp-config.php": "file"}
+        files = {name: facts.get("type") for name, facts in ftp.mlsd(root)}
+        if any(files.get(name) != file_type for name, file_type in expected.items()):
+            raise ValueError("FTPS does not expose the expected WordPress webroot")
+        version_file = root.rstrip("/") + "/wp-includes/version.php"
+        data = bytearray()
+
+        def append(chunk):
+            if len(data) + len(chunk) > 32768:
+                raise ValueError("Unexpected size of the public WordPress version file")
+            data.extend(chunk)
+
+        ftp.retrbinary("RETR " + version_file, append, blocksize=8192)
+        if not re.search(rb"\$wp_version\s*=\s*['\"][0-9]+\.[0-9]+[^'\"]{0,24}['\"]", data):
+            raise ValueError("FTPS read did not return a WordPress version file")
+    finally:
+        try:
+            ftp.quit()
+        except all_errors:
+            ftp.close()
+
+
+def inventory(host, workers=8, root="/"):
     files = []
-    directories = ["/"]
-    seen = {"/"}
+    directories = [root]
+    seen = {root}
     scanned = 0
     local = threading.local()
     connections = []
@@ -197,15 +225,24 @@ def download(host, destination, files, workers=8):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="w01e41a4.kasserver.com")
-    parser.add_argument("--output", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output", type=Path)
+    mode.add_argument("--check-access", action="store_true")
+    parser.add_argument("--remote-root", choices=["/", "/sonnenblume-mg.com"], default="/")
     parser.add_argument("--list-only", action="store_true")
     args = parser.parse_args()
     if not os.environ.get("SNB_FTPS_USER") or not os.environ.get("SNB_FTPS_PASSWORD"):
         raise SystemExit("SNB_FTPS_USER and SNB_FTPS_PASSWORD are required")
+    if args.check_access:
+        if args.list_only:
+            parser.error("--list-only is not used with --check-access")
+        probe_access(args.host, args.remote_root)
+        print("Verified FTPS listing and one successful WordPress file read. No files were written or downloaded to disk.", flush=True)
+        return
     if args.output.resolve().is_relative_to(Path.cwd().resolve()):
         raise SystemExit("Backup output must be outside the repository")
 
-    files = inventory(args.host)
+    files = inventory(args.host, root=args.remote_root)
     total = sum(entry["size"] for entry in files)
     print(f"Inventory: {len(files)} files, {total / 1024 / 1024:.1f} MiB", flush=True)
     if args.list_only:

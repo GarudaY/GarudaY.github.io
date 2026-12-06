@@ -39,6 +39,8 @@ on:
       - "scripts/verify-production-cms-package.mjs"
       - "scripts/production-mail-dns.mjs"
       - "scripts/production-legacy-paths.mjs"
+      - "scripts/backup-production.mjs"
+      - "scripts/test-production-backup.mjs"
       - "scripts/test-apache-cutover.mjs"
       - "scripts/verify-production-cutover.mjs"
       - "scripts/test-production-cutover.mjs"

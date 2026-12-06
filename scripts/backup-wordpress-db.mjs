@@ -9,13 +9,17 @@ const username = process.env.SNB_DB_USER;
 const password = process.env.SNB_DB_PASSWORD;
 const database = process.env.SNB_DB_NAME;
 const output = process.env.SNB_DB_BACKUP_OUTPUT;
+const checkOnly = process.argv.slice(2).includes("--check-access");
+if (process.argv.slice(2).some((argument) => argument !== "--check-access")) {
+  throw new Error("Unknown database backup argument.");
+}
 
 if (
   base.protocol !== "https:" ||
   !username ||
   !password ||
   !database ||
-  !output
+  (!output && !checkOnly)
 ) {
   throw new Error("Set HTTPS SNB_PMA_URL and all SNB_DB_* variables.");
 }
@@ -56,6 +60,9 @@ async function requestOnce(url, { method = "GET", body } = {}) {
       });
     });
     client.on("error", reject);
+    client.setTimeout(20_000, () => {
+      client.destroy(Object.assign(new Error("phpMyAdmin connection timed out."), { code: "ETIMEDOUT" }));
+    });
     client.end(body);
   });
 }
@@ -117,6 +124,10 @@ const form = html
 const token = form?.match(/name="token"\s+value="([^"]+)"/)?.[1];
 if (!token) {
   throw new Error("phpMyAdmin export CSRF token missing.");
+}
+if (checkOnly) {
+  console.log("Verified phpMyAdmin login and the production database export form. No SQL export was started.");
+  process.exit(0);
 }
 
 if (process.env.SNB_PMA_INSPECT === "1") {

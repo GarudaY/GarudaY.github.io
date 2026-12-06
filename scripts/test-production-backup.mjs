@@ -11,6 +11,7 @@ import {
   findMissingCredentials,
   validateBackupDestination,
   validateBackupResumeDestination,
+  verifyBackupAccess,
 } from "./backup-production.mjs";
 
 const gzipAsync = promisify(gzip);
@@ -27,6 +28,14 @@ test("production backup refuses repository and existing destinations", async () 
       }),
       /outside the repository/,
     );
+    for (const validate of [validateBackupDestination, validateBackupResumeDestination]) {
+      await assert.rejects(
+        validate(path.join(fixture, "project", "..hidden-backup"), {
+          projectRoot: path.join(fixture, "project"),
+        }),
+        /outside the repository/,
+      );
+    }
     const existing = path.join(fixture, "existing");
     await mkdir(existing);
     await assert.rejects(
@@ -83,6 +92,69 @@ test("production backup reports every missing credential without values", () => 
     }),
     [],
   );
+});
+
+const accessEnvironment = {
+  PYTHON: "fixture-python",
+  SNB_FTPS_USER: "fixture-ftp-user",
+  SNB_FTPS_PASSWORD: "fixture-ftp-password",
+  SNB_PMA_URL: "https://example.test/",
+  SNB_DB_USER: "fixture-db-user",
+  SNB_DB_PASSWORD: "fixture-db-password",
+  SNB_DB_NAME: "fixture-db",
+  SNB_WORDPRESS_ROOT: "sonnenblume-mg.com/",
+};
+
+test("production access check uses only scoped probes and reads authoritative mail DNS", async () => {
+  const calls = new Map();
+  const result = await verifyBackupAccess({
+    environment: accessEnvironment,
+    async runImpl(command, [script, ...args], { env }) {
+      assert.equal(env, accessEnvironment);
+      calls.set(path.basename(script), { command, args });
+    },
+    async readMailDns() {
+      calls.set("dns", true);
+      return { authorities: ["ns1.example.test", "ns2.example.test"] };
+    },
+  });
+  assert.deepEqual(result, { authoritativeDnsServers: 2 });
+  assert.deepEqual(calls, new Map([
+    ["backup-wordpress-ftps.py", {
+      command: "fixture-python",
+      args: ["--host", "w01e41a4.kasserver.com", "--remote-root", "/sonnenblume-mg.com", "--check-access"],
+    }],
+    ["backup-wordpress-db.mjs", { command: process.execPath, args: ["--check-access"] }],
+    ["dns", true],
+  ]));
+});
+
+test("production access check rejects unrelated webroots before calling providers", async () => {
+  let called = false;
+  const unexpected = () => { called = true; };
+  await assert.rejects(verifyBackupAccess({
+    environment: { ...accessEnvironment, SNB_WORDPRESS_ROOT: "staging.sonnenblume-mg.com" },
+    runImpl: unexpected,
+    readMailDns: unexpected,
+  }), /SNB_WORDPRESS_ROOT/);
+  assert.equal(called, false);
+});
+
+test("production access check waits for all checks before reporting only the failing services", async () => {
+  let finishDns;
+  const dns = new Promise((resolve) => { finishDns = resolve; });
+  let settled = false;
+  const proof = verifyBackupAccess({
+    environment: accessEnvironment,
+    async runImpl(_command, [script]) {
+      if (script.endsWith(".py")) throw new Error("Untrusted provider output");
+    },
+    readMailDns: () => dns,
+  }).finally(() => { settled = true; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  finishDns({ authorities: ["ns1.example.test"] });
+  await assert.rejects(proof, { message: "Production backup access check failed: FTPS" });
 });
 
 test("production backup summary binds files, wp-config and database", async () => {

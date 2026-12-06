@@ -39,13 +39,17 @@ export function findMissingCredentials(environment = process.env) {
   return requiredCredentials.filter((name) => !environment[name]?.trim());
 }
 
+function isOutsideProject(destination, projectRoot) {
+  const relative = path.relative(path.resolve(projectRoot), destination);
+  return relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);
+}
+
 export async function validateBackupDestination(
   destination,
   { projectRoot = root } = {},
 ) {
   const resolved = path.resolve(destination);
-  const relative = path.relative(path.resolve(projectRoot), resolved);
-  if (!relative || (!relative.startsWith("..") && !path.isAbsolute(relative))) {
+  if (!isOutsideProject(resolved, projectRoot)) {
     throw new Error("Backup destination must be outside the repository");
   }
   try {
@@ -62,8 +66,7 @@ export async function validateBackupResumeDestination(
   { projectRoot = root } = {},
 ) {
   const resolved = path.resolve(destination);
-  const relative = path.relative(path.resolve(projectRoot), resolved);
-  if (!relative || (!relative.startsWith("..") && !path.isAbsolute(relative))) {
+  if (!isOutsideProject(resolved, projectRoot)) {
     throw new Error("Backup destination must be outside the repository");
   }
   try {
@@ -99,6 +102,41 @@ function run(command, args, options = {}) {
       }
     });
   });
+}
+
+function connectionSettings(environment) {
+  const missing = findMissingCredentials(environment);
+  if (missing.length) throw new Error(`Missing backup credentials: ${missing.join(", ")}`);
+  const wordpressRoot = environment.SNB_WORDPRESS_ROOT?.trim().replace(/\/$/, "") || "";
+  if (wordpressRoot !== "" && wordpressRoot !== "sonnenblume-mg.com") {
+    throw new Error("SNB_WORDPRESS_ROOT must be empty or sonnenblume-mg.com");
+  }
+  return {
+    wordpressRoot,
+    remoteRoot: "/" + wordpressRoot,
+    host: environment.SNB_FTPS_HOST?.trim() || "w01e41a4.kasserver.com",
+    python: environment.PYTHON?.trim() || (process.platform === "win32" ? "python" : "python3"),
+  };
+}
+
+export async function verifyBackupAccess({ environment = process.env, runImpl = run, readMailDns = readProductionMailDns } = {}) {
+  const { python, host, remoteRoot } = connectionSettings(environment);
+  const probes = [
+    ["FTPS", () => runImpl(python, [
+      path.join(root, "scripts", "backup-wordpress-ftps.py"),
+      "--host", host, "--remote-root", remoteRoot, "--check-access",
+    ], { env: environment })],
+    ["phpMyAdmin", () => runImpl(process.execPath, [
+      path.join(root, "scripts", "backup-wordpress-db.mjs"), "--check-access",
+    ], { env: environment })],
+    ["mail DNS", readMailDns],
+  ];
+  const results = await Promise.allSettled(probes.map(async ([, probe]) => probe()));
+  const failed = results.flatMap((result, index) =>
+    result.status === "rejected" ? [probes[index][0]] : [],
+  );
+  if (failed.length) throw new Error(`Production backup access check failed: ${failed.join(", ")}`);
+  return { authoritativeDnsServers: results[2].value.authorities.length };
 }
 
 export async function buildBackupSummary(destination, databasePath) {
@@ -187,10 +225,7 @@ export async function backupProduction({
   destination,
   environment = process.env,
 }) {
-  const missing = findMissingCredentials(environment);
-  if (missing.length > 0) {
-    throw new Error(`Missing backup credentials: ${missing.join(", ")}`);
-  }
+  const { python, host, remoteRoot, wordpressRoot } = connectionSettings(environment);
   const resume = environment.SNB_BACKUP_RESUME?.trim() === "1";
   destination = resume
     ? await validateBackupResumeDestination(destination)
@@ -205,23 +240,12 @@ export async function backupProduction({
     );
   }
 
-  const python =
-    environment.PYTHON?.trim() ||
-    (process.platform === "win32" ? "python" : "python3");
   const filesDirectory = path.join(destination, "wordpress-files");
   const manifestPath = path.join(destination, "wordpress-files-manifest.json");
   const databasePath = path.join(
     destination,
     `database-${new Date().toISOString().slice(0, 10)}.sql.gz`,
   );
-  const host = environment.SNB_FTPS_HOST?.trim() || "w01e41a4.kasserver.com";
-  const wordpressRoot = environment.SNB_WORDPRESS_ROOT?.trim() || "";
-  if (
-    path.isAbsolute(wordpressRoot) ||
-    path.relative(".", wordpressRoot).startsWith("..")
-  ) {
-    throw new Error("SNB_WORDPRESS_ROOT must be a relative server path");
-  }
   const configSource = path.join(
     filesDirectory,
     wordpressRoot,
@@ -241,6 +265,8 @@ export async function backupProduction({
         path.join(root, "scripts", "backup-wordpress-ftps.py"),
         "--host",
         host,
+        "--remote-root",
+        remoteRoot,
         "--output",
         filesDirectory,
       ],
@@ -295,9 +321,15 @@ export async function backupProduction({
 
 function parseArgs(args) {
   let destination = process.env.SNB_BACKUP_OUTPUT?.trim();
+  let verifyAccess = false;
   for (let index = 0; index < args.length; index += 1) {
-    if (args[index] === "--output") destination = args[++index];
+    if (args[index] === "--verify-access") verifyAccess = true;
+    else if (args[index] === "--output") destination = args[++index];
     else throw new Error(`Unknown option: ${args[index]}`);
+  }
+  if (verifyAccess) {
+    if (args.includes("--output")) throw new Error("--verify-access does not create an output directory");
+    return { verifyAccess };
   }
   if (!destination) {
     throw new Error(
@@ -308,8 +340,14 @@ function parseArgs(args) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const summary = await backupProduction(parseArgs(process.argv.slice(2)));
-  console.log(
-    `Verified production backup: ${summary.files} files, ${summary.totalBytes} bytes, ${summary.databaseTables} database tables.`,
-  );
+  const options = parseArgs(process.argv.slice(2));
+  if (options.verifyAccess) {
+    const proof = await verifyBackupAccess();
+    console.log(`Backup access verified, including ${proof.authoritativeDnsServers} authoritative DNS servers. No archive was created.`);
+  } else {
+    const summary = await backupProduction(options);
+    console.log(
+      `Verified production backup: ${summary.files} files, ${summary.totalBytes} bytes, ${summary.databaseTables} database tables.`,
+    );
+  }
 }
