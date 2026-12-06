@@ -1,0 +1,77 @@
+name: Publish WordPress changes to SONNENBLUME
+
+on:
+  schedule:
+    - cron: '2-57/5 * * * *'
+  push:
+    branches: [codex/autopublish-staging]
+    paths: ['.github/workflows/production-cms-automatic.yml']
+
+permissions: {}
+
+concurrency:
+  group: sonnenblume-automatic-cms-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rehearsal:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/autopublish-staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    env:
+      PREVIEW_USER: ${{ secrets.WORDPRESS_CMS_HTTP_USER }}
+      PREVIEW_PASSWORD: ${{ secrets.WORDPRESS_CMS_HTTP_PASSWORD }}
+    steps:
+      - name: Confirm protected hosting accepts a GitHub-signed package without changing the site
+        run: |
+          set -euo pipefail
+          test -n "$PREVIEW_USER" && test -n "$PREVIEW_PASSWORD"
+          head -c 17000000 /dev/zero > payload
+          digest=$(sha256sum payload | cut -d' ' -f1)
+          identity=$(curl --fail --silent --show-error --max-time 12 --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=snb-content%3Astage%3A$digest" | jq -er .value)
+          printf '::add-mask::%s\n' "$identity"
+          result=$(curl --fail --silent --show-error --max-time 50 --user "$PREVIEW_USER:$PREVIEW_PASSWORD" \
+            --header 'Content-Type: application/zip' --header "X-SNB-Archive-SHA256: $digest" \
+            --header "X-SNB-Actions-Identity: $identity" --data-binary @payload \
+            https://staging.sonnenblume-mg.com/snb-autopublish-rehearsal.php)
+          jq -e --arg digest "$digest" '.bytes == 17000000 and .payloadSha256 == $digest and .signedIdentity == true and .authorizationSelfTests == true' <<<"$result" >/dev/null
+          echo 'Verified protected hosting, GitHub-signed identity, transfer digest and authorization self-tests.'
+
+  build:
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/source' && vars.SNB_AUTOPUBLISH_ENABLED == 'true'
+    uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@code
+    with:
+      change-only: true
+    permissions:
+      contents: read
+
+  deliver:
+    if: needs.build.outputs.built == 'true'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact-name }}
+          path: package
+
+      - name: Deliver only the verified and signed static archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f package/production-upload-manifest.json
+          (cd package && zip -rq ../release.zip production-upload-manifest.json server-config webroot)
+          digest=$(sha256sum release.zip | cut -d' ' -f1)
+          identity=$(curl --fail --silent --show-error --max-time 12 --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=snb-content%3Aprod%3A$digest" | jq -er .value)
+          printf '::add-mask::%s\n' "$identity"
+          result=$(curl --fail --silent --show-error --max-time 240 \
+            --header 'Content-Type: application/zip' --header "X-SNB-Archive-SHA256: $digest" \
+            --header "X-SNB-Actions-Identity: $identity" --data-binary @release.zip \
+            https://sonnenblume-mg.com/snb-release-receiver.php)
+          jq -e '.status == "verified"' <<<"$result" >/dev/null
+          echo 'The host verified that the new WordPress content is live.'
