@@ -44,7 +44,7 @@ jobs:
           echo 'Verified protected hosting, GitHub-signed identity, transfer digest and authorization self-tests.'
 
   build:
-    if: github.ref == 'refs/heads/source' && (github.event_name == 'push' || (github.event_name == 'schedule' && vars.SNB_AUTOPUBLISH_ENABLED == 'true'))
+    if: github.ref == 'refs/heads/source' && (github.event_name == 'push' || github.event_name == 'schedule')
     uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@code
     with:
       change-only: ${{ github.event_name == 'schedule' }}
