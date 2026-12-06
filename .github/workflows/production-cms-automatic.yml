@@ -20,14 +20,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       id-token: write
-    env:
-      PREVIEW_USER: ${{ secrets.WORDPRESS_CMS_HTTP_USER }}
-      PREVIEW_PASSWORD: ${{ secrets.WORDPRESS_CMS_HTTP_PASSWORD }}
     steps:
       - name: Confirm protected hosting accepts a GitHub-signed package without changing the site
         run: |
           set -euo pipefail
-          test -n "$PREVIEW_USER" && test -n "$PREVIEW_PASSWORD"
           head -c 17000000 /dev/zero > payload
           digest=$(sha256sum payload | cut -d' ' -f1)
           if ! identity=$(curl --fail --silent --show-error --max-time 12 --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=snb-content%3Astage%3A$digest" | jq -er .value); then
@@ -35,10 +31,10 @@ jobs:
             exit 1
           fi
           printf '::add-mask::%s\n' "$identity"
-          status=$(curl --silent --show-error --max-time 50 --user "$PREVIEW_USER:$PREVIEW_PASSWORD" \
+          status=$(curl --silent --show-error --max-time 50 \
             --header 'Content-Type: application/zip' --header "X-SNB-Archive-SHA256: $digest" \
             --header "X-SNB-Actions-Identity: $identity" --data-binary @payload --output result.json --write-out '%{http_code}' \
-            https://staging.sonnenblume-mg.com/snb-autopublish-rehearsal.php)
+            https://staging.sonnenblume-mg.com/snb-autopublish-rehearsal/identity.php)
           if [[ "$status" != 200 ]]; then
             reason=$(jq -er '.reason | strings | select(test("^[a-z_]{1,40}$"))' result.json 2>/dev/null || true)
             echo "::error title=Staging receiver::HTTP $status ${reason:-without_reason}"
