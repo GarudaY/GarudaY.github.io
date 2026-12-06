@@ -21,6 +21,11 @@ on:
       - "src/server/operations-csv.ts"
       - "src/app/api/admin/export/route.ts"
       - "scripts/cms-publication.mjs"
+      - "scripts/detect-production-cms-update.mjs"
+      - "scripts/test-detect-production-cms-update.mjs"
+      - "scripts/host-*.py"
+      - "scripts/host-*.php"
+      - "scripts/test-host-*"
       - "src/lib/verein-updates.ts"
       - "src/lib/cms-people.ts"
       - "src/lib/cms-courses.ts"
@@ -79,6 +84,12 @@ jobs:
         run: npm run typecheck
       - name: Test static hosting and cutover gates
         run: npm run test:pages
+      - name: Test automatic publication without deploying
+        run: |
+          node --test scripts/test-detect-production-cms-update.mjs
+          python3 scripts/test-host-static-release.py
+          php -l scripts/host-release-receiver.php
+          php scripts/test-host-release-auth.php
       - name: Test localized routing
         run: npm run test:routing
       - name: Test email routing and donation QR

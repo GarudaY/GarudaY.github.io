@@ -35,7 +35,7 @@ export function validateCmsPublicationReceipt(receipt) {
   return receipt;
 }
 
-export async function verifyProductionCms(receipt, siteUrl, fetchImpl = fetch) {
+export async function inspectProductionCms(receipt, siteUrl, fetchImpl = fetch) {
   if (!receipt) {
     throw new Error("Package lacks a WordPress publication receipt; rebuild from the main site's WordPress.");
   }
@@ -53,7 +53,7 @@ export async function verifyProductionCms(receipt, siteUrl, fetchImpl = fetch) {
     if (!response.ok ||
         !/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) {
       await response.body?.cancel().catch(() => {});
-      return { name, issue: "not available as JSON (HTTP " + response.status + ")" };
+      return { name, issue: "not available as JSON (HTTP " + response.status + ")", changed: false };
     }
     if (Number(response.headers.get("content-length")) > maxFeedBytes) {
       await response.body?.cancel().catch(() => {});
@@ -66,10 +66,15 @@ export async function verifyProductionCms(receipt, siteUrl, fetchImpl = fetch) {
     if (feed?.schemaVersion !== 1 || !Array.isArray(feed.items)) return { name, issue: "invalid feed schema" };
     return {
       name,
-      issue: createHash("sha256").update(data, "utf8").digest("hex") === expected[name]
-        ? null : "published feed differs from package",
+      changed: createHash("sha256").update(data, "utf8").digest("hex") !== expected[name],
     };
   }));
+  return checked;
+}
+
+export async function verifyProductionCms(receipt, siteUrl, fetchImpl = fetch) {
+  const checked = (await inspectProductionCms(receipt, siteUrl, fetchImpl)).map((item) => item.changed
+    ? { ...item, issue: "published feed differs from package" } : item);
   const failed = checked.filter(({ issue }) => issue);
   if (failed.length) {
     throw new Error("Production WordPress content does not match the package: " +

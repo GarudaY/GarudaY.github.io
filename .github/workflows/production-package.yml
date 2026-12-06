@@ -13,6 +13,7 @@ on:
       - "scripts/merge-production-htaccess.mjs"
       - "scripts/prepare-cms-snapshot.mjs"
       - "scripts/cms-publication.mjs"
+      - "scripts/detect-production-cms-update.mjs"
       - "scripts/snapshot-cms-media.mjs"
       - "scripts/production-content.mjs"
       - "scripts/verify-production-cms-package.mjs"
@@ -37,6 +38,16 @@ on:
       - "package-lock.json"
   workflow_dispatch:
   workflow_call:
+    inputs:
+      change-only:
+        description: Skip the rebuild if WordPress matches the public website
+        type: boolean
+        default: false
+    outputs:
+      built:
+        value: ${{ jobs.package.outputs.built }}
+      artifact-name:
+        value: ${{ jobs.package.outputs.artifact-name }}
 
 permissions:
   contents: read
@@ -49,6 +60,9 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      built: ${{ steps.result.outputs.built }}
+      artifact-name: ${{ steps.result.outputs.artifact_name }}
     env:
       SNB_REQUIRE_CMS_SNAPSHOT: "1"
       SNB_REQUIRE_PRODUCTION_CMS: "1"
@@ -75,29 +89,41 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Check if published content has changed
+        id: drift
+        if: inputs.change-only
+        run: node scripts/detect-production-cms-update.mjs
+
       - run: npm ci
+        if: steps.drift.outputs.changed != 'false'
 
       - name: Audit high and critical npm advisories
+        if: steps.drift.outputs.changed != 'false'
         run: npm audit --audit-level=high
 
       - name: Build production export from the editorial CMS
+        if: steps.drift.outputs.changed != 'false'
         run: npm run build:pages
 
       - name: Verify production metadata and server endpoints
+        if: steps.drift.outputs.changed != 'false'
         run: npm run verify:production-export
 
       - name: Prepare collision-safe upload package
+        if: steps.drift.outputs.changed != 'false'
         run: npm run prepare:production-upload
         env:
           SNB_REQUIRE_EDITORIAL_CONTENT: "1"
           SNB_PRODUCTION_SOURCE_COMMIT: ${{ steps.code.outputs.sha }}
 
       - name: Confirm the package matches the current main-site WordPress
+        if: steps.drift.outputs.changed != 'false'
         run: node scripts/verify-production-cms-package.mjs
         env:
           SNB_PRODUCTION_SOURCE_COMMIT: ${{ steps.code.outputs.sha }}
 
       - name: Upload verified package
+        if: steps.drift.outputs.changed != 'false'
         uses: actions/upload-artifact@v7
         with:
           name: sonnenblume-production-${{ steps.code.outputs.sha }}
@@ -105,3 +131,11 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 7
+
+      - name: Record available delivery artifact
+        id: result
+        if: steps.drift.outputs.changed != 'false'
+        env:
+          SOURCE_SHA: ${{ steps.code.outputs.sha }}
+        run: |
+          printf 'built=true\nartifact_name=sonnenblume-production-%s\n' "$SOURCE_SHA" >> "$GITHUB_OUTPUT"

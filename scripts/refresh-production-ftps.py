@@ -29,8 +29,11 @@ STATIC_SUFFIXES = set(".html .txt .rsc .css .js .map .svg .png .jpg .jpeg .avif 
 
 def static_path(relative):
     normalized = STAGE.normalize_relative(relative)
+    # Next emits static chunks beneath literal bracketed App Router segment names.
+    chunk = normalized.parts[:3] == ("_next", "static", "chunks")
     if any(
-        part.startswith(".") or not re.fullmatch(r"[\w.$!()+-]+", part)
+        part.startswith(".") or not (re.fullmatch(r"[\w.$!()+-]+", part)
+            or (chunk and re.fullmatch(r"\[(?:\.\.\.)?[a-zA-Z0-9_-]+\]", part)))
         for part in normalized.parts
     ) or normalized.parts[0].lower().startswith("wp-"):
         raise ValueError(f"Unmanaged production path: {relative}")
