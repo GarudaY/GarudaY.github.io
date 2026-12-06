@@ -120,13 +120,31 @@ def require_current(before, after, before_config, after_config):
     verify_registrations(before_config, after_config)
 
 
-def publish(digest):
-    import fcntl  # Hosting is Linux; public verification also runs on development hosts.
-
+def expand(archive, digest):
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("Invalid GitHub artifact digest")
+    if archive.resolve(strict=True) != archive or HOST["REFRESH"].STAGE.sha256_file(archive) != digest:
+        raise ValueError("Invalid archive path or digest")
+    package = ROOT / "packages" / digest
+    if not package.exists():
+        pending = package.with_name("unpacked-" + secrets.token_hex(8))
+        try:
+            HOST["unpack_release"](archive, pending, digest)
+            HOST["content_metadata"](pending)
+            pending.rename(package)
+        finally:
+            if pending.exists():
+                shutil.rmtree(pending)
+    return HOST["package_dir"](ROOT, digest)
+
+
+def publish(digest, mode):
+    import fcntl  # Hosting is Linux; public verification also runs on development hosts.
+
+    if mode not in ("prod", "prod-check") or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("Invalid GitHub delivery mode or artifact digest")
     config = json.loads((ROOT / "host.json").read_text(encoding="utf-8"))
-    if config.get("enabled") is not True or config.get("origin") != SITE:
+    if (config.get("enabled") is not True and mode != "prod-check") or config.get("origin") != SITE:
         raise ValueError("Automatic production delivery is disabled")
     webroot = Path(config["webroot"]).resolve(strict=True)
     if webroot.name != "sonnenblume-mg.com" or ROOT == webroot or webroot in ROOT.parents or ROOT in webroot.parents:
@@ -136,20 +154,26 @@ def publish(digest):
         fcntl.flock(worker_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         # A separate, validated public package must never be treated as executable.
         archive = ROOT / "inbox" / (digest + ".zip")
-        if archive.resolve(strict=True) != archive:
-            raise ValueError("Archive may not be a symlink")
-        package = ROOT / "packages" / digest
-        if not package.exists():
-            pending = package.with_name("unpacked-" + secrets.token_hex(8))
-            try:
-                HOST["unpack_release"](archive, pending, digest)
-                HOST["content_metadata"](pending)
-                pending.rename(package)
-            finally:
-                if pending.exists():
-                    shutil.rmtree(pending)
-        elif HOST["REFRESH"].STAGE.sha256_file(archive) != digest:
-            raise ValueError("Archive digest mismatch")
+        package = expand(archive, digest)
+        pointer = ROOT / "current.json"
+        if not pointer.exists():
+            baseline = config["baseline"]
+            initial = expand(ROOT / "baseline.zip", baseline)
+            manifest, hashes, before_config = HOST["content_metadata"](initial)
+            verify_public(manifest, hashes, before_config, before_config)
+            HOST["write_private_json"](pointer, {"current": baseline})
+        if mode == "prod-check":
+            state = json.loads(pointer.read_text(encoding="utf-8"))
+            if "pending" in state:
+                raise ValueError("Cannot run a read-only check on an interrupted release")
+            initial = HOST["package_dir"](ROOT, state["current"])
+            manifest, installed, before_config = HOST["content_metadata"](initial)
+            _, proposed, after_config = HOST["content_metadata"](package)
+            if installed != proposed:
+                raise ValueError("The check cannot publish new WordPress content")
+            verify_public(manifest, installed, before_config, after_config)
+            archive.unlink()
+            return False
         changed = HOST["reconcile"](ROOT, webroot, digest, require_receipt=require_current, verify_public=verify_public)
         archive.unlink()
         return changed
@@ -157,9 +181,9 @@ def publish(digest):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 2:
-            raise ValueError("Expected one verified artifact digest")
-        print("published" if publish(sys.argv[1]) else "already current")
+        if len(sys.argv) != 3:
+            raise ValueError("Expected a verified artifact digest and release mode")
+        print("published" if publish(sys.argv[1], sys.argv[2]) else "already current")
     except (ValueError, RuntimeError, OSError) as error:
         print(str(error), file=sys.stderr)
         sys.exit(1)

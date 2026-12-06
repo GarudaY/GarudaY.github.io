@@ -46,7 +46,7 @@ function snb_github_signing_key(array $jwk): string {
 }
 
 function snb_github_identity(string $token, string $digest, string $env, callable $keys, ?int $now = null): void {
-    if (strlen($token) > 8192 || !preg_match('/\A[a-f0-9]{64}\z/', $digest) || !in_array($env, ['stage', 'prod'], true)) {
+    if (strlen($token) > 8192 || !preg_match('/\A[a-f0-9]{64}\z/', $digest) || !in_array($env, ['stage', 'prod', 'prod-check'], true)) {
         throw new RuntimeException('Invalid publication identity');
     }
     $segments = explode('.', $token);
@@ -64,8 +64,8 @@ function snb_github_identity(string $token, string $digest, string $env, callabl
     $fixed = [
         'iss' => SNB_GH_ISSUER, 'aud' => "snb-content:$env:$digest",
         'repository' => 'GarudaY/GarudaY.github.io', 'repository_id' => SNB_GH_REPOSITORY_ID,
-        'workflow_ref' => $env === 'prod' ? SNB_GH_WORKFLOW : SNB_GH_REHEARSAL,
-        'ref' => $env === 'prod' ? 'refs/heads/source' : 'refs/heads/codex/autopublish-staging',
+        'workflow_ref' => $env !== 'stage' ? SNB_GH_WORKFLOW : SNB_GH_REHEARSAL,
+        'ref' => $env !== 'stage' ? 'refs/heads/source' : 'refs/heads/codex/autopublish-staging',
         'runner_environment' => 'github-hosted',
     ];
     foreach ($fixed as $name => $expected) {

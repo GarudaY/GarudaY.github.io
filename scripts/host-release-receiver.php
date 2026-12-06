@@ -20,10 +20,12 @@ function snb_delivery_reply(int $status, string $result): never {
 $length = $_SERVER['CONTENT_LENGTH'] ?? '';
 $digest = $_SERVER['HTTP_X_SNB_ARCHIVE_SHA256'] ?? '';
 $token = $_SERVER['HTTP_X_SNB_ACTIONS_IDENTITY'] ?? '';
+$mode = $_SERVER['HTTP_X_SNB_RELEASE_MODE'] ?? 'prod';
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || ($_SERVER['HTTPS'] ?? '') !== 'on'
     || ($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/zip' || !is_string($length) || !ctype_digit($length)
     || (int)$length < 1 || (int)$length > SNB_RELEASE_MAX
-    || !is_string($digest) || !preg_match('/\A[a-f0-9]{64}\z/', $digest) || !is_string($token) || $token === '') {
+    || !is_string($digest) || !preg_match('/\A[a-f0-9]{64}\z/', $digest) || !is_string($token) || $token === ''
+    || !in_array($mode, ['prod', 'prod-check'], true)) {
     snb_delivery_reply(404, 'not found');
 }
 
@@ -35,7 +37,7 @@ if ($private === false || $public === false || $private === $public || str_start
 }
 $settings = @file_get_contents($private . '/host.json', false, null, 0, 4096);
 $config = $settings === false ? null : json_decode($settings, true);
-if (($config['enabled'] ?? null) !== true || ($config['origin'] ?? null) !== 'https://sonnenblume-mg.com'
+if ((($config['enabled'] ?? null) !== true && $mode !== 'prod-check') || ($config['origin'] ?? null) !== 'https://sonnenblume-mg.com'
     || realpath($config['webroot'] ?? '') !== $public) {
     snb_delivery_reply(404, 'not found');
 }
@@ -43,7 +45,7 @@ if (($config['enabled'] ?? null) !== true || ($config['origin'] ?? null) !== 'ht
 require $private . '/host-release-auth.php';
 umask(0077);
 try {
-    snb_github_identity($token, $digest, 'prod', fn() => snb_github_keys($private));
+    snb_github_identity($token, $digest, $mode, fn() => snb_github_keys($private));
 } catch (Throwable $untrusted) {
     snb_delivery_reply(404, 'not found');
 }
@@ -75,7 +77,7 @@ try {
         $log = $private . '/last-attempt.log';
         // The only request-derived argument is a verified 64-character hexadecimal digest.
         // No uploaded files are executed; PHP starts only the separately installed worker.
-        $process = proc_open(['/usr/bin/python3', '-B', $private . '/host-release-worker.py', $digest], [
+        $process = proc_open(['/usr/bin/python3', '-B', $private . '/host-release-worker.py', $digest, $mode], [
             0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'wb'], 2 => ['file', $log . '.error', 'wb'],
         ], $pipes, $private);
         if (!is_resource($process) || proc_close($process) !== 0) throw new RuntimeException('Host rejected artifact');

@@ -27,9 +27,12 @@ snb_github_identity($sign($header, $claims), $digest, 'prod', $keys, $now);
 $stage = array_replace($claims, ['aud' => 'snb-content:stage:' . $digest, 'ref' => 'refs/heads/codex/autopublish-staging',
     'workflow_ref' => SNB_GH_REHEARSAL, 'event_name' => 'push']);
 snb_github_identity($sign($header, $stage), $digest, 'stage', $keys, $now);
+$check = array_replace($claims, ['aud' => 'snb-content:prod-check:' . $digest, 'event_name' => 'push']);
+snb_github_identity($sign($header, $check), $digest, 'prod-check', $keys, $now);
 
 $bad = [
     $sign($header, $stage),
+    $sign($header, $check),
     $sign($header, array_replace($claims, ['repository_id' => '123'])),
     $sign($header, array_replace($claims, ['runner_environment' => 'self-hosted'])),
     $sign($header, array_replace($claims, ['event_name' => 'pull_request'])),
@@ -46,4 +49,4 @@ foreach ($bad as $token) {
     }
     throw new RuntimeException('An invalid identity was accepted');
 }
-echo 'GitHub token validation: 10 checks passed.';
+echo 'GitHub token validation: 12 checks passed.';
