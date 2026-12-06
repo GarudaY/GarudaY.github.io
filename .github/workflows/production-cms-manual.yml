@@ -1,0 +1,16 @@
+name: Build a production content update
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [source]
+    paths: [".github/workflows/production-cms-manual.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # source contains the preview, not application code. The checked-in build
+    # owns verification and does not have credentials to publish to hosting.
+    uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@code
