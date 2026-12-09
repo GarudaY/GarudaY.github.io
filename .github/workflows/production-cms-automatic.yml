@@ -49,6 +49,7 @@ jobs:
     if: github.ref == 'refs/heads/source'
     uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@code
     with:
+      # On push, exercise the same live read as the scheduler without delivering.
       change-only: ${{ github.event_name != 'workflow_dispatch' }}
     permissions:
       contents: read
