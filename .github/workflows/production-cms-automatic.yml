@@ -3,6 +3,8 @@ name: Publish WordPress changes to SONNENBLUME
 on:
   schedule:
     - cron: '2-57/5 * * * *'
+  # Maintainer-only smoke test: manual runs may verify, never apply a package.
+  workflow_dispatch:
   push:
     branches: [source, codex/autopublish-staging]
     paths: ['.github/workflows/production-cms-automatic.yml']
@@ -44,15 +46,15 @@ jobs:
           echo 'Verified protected hosting, GitHub-signed identity, transfer digest and authorization self-tests.'
 
   build:
-    if: github.ref == 'refs/heads/source' && (github.event_name == 'push' || github.event_name == 'schedule')
+    if: github.ref == 'refs/heads/source'
     uses: GarudaY/GarudaY.github.io/.github/workflows/production-package.yml@code
     with:
-      change-only: ${{ github.event_name == 'schedule' }}
+      change-only: ${{ github.event_name != 'workflow_dispatch' }}
     permissions:
       contents: read
 
   deliver:
-    if: needs.build.outputs.built == 'true'
+    if: needs.build.outputs.built == 'true' && github.event_name != 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
