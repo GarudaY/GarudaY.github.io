@@ -53,7 +53,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: production-package
+  # A check-only caller on source must not cancel an artifact build on code.
+  group: production-package-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
